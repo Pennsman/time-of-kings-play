@@ -1,0 +1,156 @@
+// Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
+import { Game, DT } from './sim/sim.js?v=d58f7df';
+import { data } from './data/index.js?v=d58f7df';
+import { Scene3D } from './render/scene.js?v=d58f7df';
+import { UI } from './ui/ui.js?v=d58f7df';
+
+const SAVE_KEY = 'timeofkings.v1';
+const SPEEDS = [1, 2, 3];
+const SLOW_TIME = 1.0, FELL_TIME = 1.5;
+
+const canvas = document.getElementById('view');
+const game = new Game(data);
+
+// ---- load save (importMeta calls newRun; meta.shop is stored) ----
+function sanitize(m) {
+  const P = data.pieces;
+  m.layout = (m.layout || []).filter((l) => P[l.id]);
+  m.bench = (m.bench || []).filter((b) => P[b.id]).slice(0, 10);
+  if (Array.isArray(m.shop)) m.shop = m.shop.map((id) => (id && P[id] ? id : null)); else delete m.shop;
+  if (!(m.round >= 1)) m.round = 1;
+  return m;
+}
+try {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (raw) { game.importMeta(sanitize(JSON.parse(raw))); if (!game.meta.shop.some(Boolean) && !game.meta.rolls) game.rollShop(); }
+} catch (err) { console.warn('save ignored', err); }
+
+const scene = new Scene3D(canvas, game);
+
+// ---- state ----
+let phase = 'plan';       // plan | run | paused | slowing | rewinding
+let speed = 1, acc = 0, last = performance.now();
+let slowT = 0, slowDur = SLOW_TIME, fell = false, chargedShown = false;
+let rewT = 0, rewDur = 2.2, rewFrames = [], saveT = 0;
+
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(game.exportMeta())); } catch { /* storage full or blocked */ } }
+
+const ctrl = {
+  save,
+  toggleRun() {
+    if (phase === 'plan') {
+      phase = 'run'; chargedShown = false;
+      ui.banner(`Round ${game.meta.round}`, '', 2400, `Survive ${game.target()} seconds`);
+    } else if (phase === 'run') phase = 'paused';
+    else if (phase === 'paused') phase = 'run';
+  },
+  cycleSpeed() { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; },
+  hourglass() {
+    if ((phase !== 'run' && phase !== 'paused') || !game.charged() || game.run.over) return;
+    ui.cancelAll(); startSlow(false);
+  },
+  newGame() {
+    const fresh = new Game(data).exportMeta();
+    phase = 'plan'; acc = 0; chargedShown = false; fell = false;
+    ui.cancelAll();
+    game.importMeta(fresh);
+    document.body.classList.remove('slowing', 'rewinding');
+    save(); ui.toast('New game started');
+  },
+};
+
+const ui = new UI({ game, scene, canvas, root: document.getElementById('ui'), ctrl });
+
+// toast on combines (the sim emits 'combine' events when pieces merge)
+const origEmit = game.emit.bind(game);
+game.emit = (e) => {
+  if (e && e.type === 'combine') { const d = data.pieces[e.id]; ui.toast(`✨ Combined: ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
+  origEmit(e);
+};
+
+function startSlow(didFall) {
+  fell = didFall; phase = 'slowing'; slowT = 0; slowDur = didFall ? FELL_TIME : SLOW_TIME;
+  document.body.classList.add('slowing');
+  if (didFall) ui.banner('THE KING FELL', 'bad', 2200, 'Time unravels…');
+  else ui.banner('⏳ Time bends…', '', 1400);
+}
+
+function startRewind() {
+  const fr = game.run.frames.slice(), cur = game.frame();
+  if (!fr.length || fr[fr.length - 1].t < cur.t) fr.push(cur);
+  rewFrames = fr; rewT = 0; rewDur = Math.min(3.2, 1.6 + fr.length / 400);
+  phase = 'rewinding';
+  document.body.classList.remove('slowing'); document.body.classList.add('rewinding');
+}
+
+function finishRewind() {
+  const success = game.rewind();
+  document.body.classList.remove('rewinding');
+  phase = 'plan'; acc = 0; chargedShown = false;
+  save();
+  ui.cancelAll();
+  if (success && game.meta.won) { ui.banner('VICTORY', 'good', 3200, 'The king endures'); ui.showVictory(); }
+  else if (success) ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds · press Start`);
+  else ui.banner('Try again', '', 2000, 'Spend your gold and rebuild');
+}
+
+function frameAt(frames, p) {
+  const n = frames.length, x = (1 - p) * (n - 1), i = Math.max(0, Math.min(n - 1, Math.floor(x))), f = x - i;
+  const a = frames[i], b = frames[Math.min(n - 1, i + 1)];
+  if (f < 0.01 || a === b) return a;
+  const bm = new Map(b.enemies.map((e) => [e.id, e]));
+  return {
+    t: a.t + (b.t - a.t) * f, king: a.king, pieces: a.pieces, projs: f < 0.5 ? a.projs : b.projs,
+    enemies: a.enemies.map((e) => { const o = bm.get(e.id); return o ? { ...e, x: e.x + (o.x - e.x) * f, z: e.z + (o.z - e.z) * f } : e; }),
+  };
+}
+
+const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+
+function stepSim(scale, dt) {
+  acc += dt * speed * scale;
+  let n = 0;
+  while (acc >= DT && n++ < 14) {
+    acc -= DT;
+    if (game.run.over) { acc = 0; break; }
+    game.step();
+    if (!chargedShown && game.charged() && !game.run.over) { chargedShown = true; ui.banner('HOURGLASS CHARGED', 'good', 2400, 'Press ⏳ to travel on, or fight for more gold'); }
+  }
+  if (n >= 14) acc = 0;
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  let view, opts = { rewind: 0, rewinding: false };
+  switch (phase) {
+    case 'run':
+      stepSim(1, dt);
+      if (game.run.over) startSlow(true);
+      view = game.frame();
+      break;
+    case 'slowing': {
+      slowT += dt; const k = Math.max(0, 1 - ease(Math.min(1, slowT / slowDur)));
+      if (!game.run.over) { stepSim(k, dt); if (game.run.over && !fell) { fell = true; ui.banner('THE KING FELL', 'bad', 2200); } }
+      view = game.frame(); opts.rewind = 0.3 * Math.min(1, slowT / slowDur);
+      if (slowT >= slowDur) startRewind();
+      break;
+    }
+    case 'rewinding': {
+      rewT += dt; const p = Math.min(1, rewT / rewDur);
+      view = frameAt(rewFrames, ease(p));
+      opts = { rewind: 0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, p)) * 0.9 + 0.1 * p, rewinding: true };
+      if (p >= 1) { finishRewind(); view = game.frame(); opts = { rewind: 0, rewinding: false }; }
+      break;
+    }
+    default: view = game.frame();
+  }
+  scene.render(view, dt, opts);
+  ui.update({ phase, speed, view });
+  if ((saveT += dt) > 5) { saveT = 0; save(); }
+  requestAnimationFrame(frame);
+}
+
+window.__tok = { game, scene, ui, ctrl, get phase() { return phase; }, set phase(v) { phase = v; }, save, startSlow, data };
+addEventListener('pagehide', save);
+document.getElementById('loading')?.remove();
+requestAnimationFrame(frame);

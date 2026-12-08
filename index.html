@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Time of Kings</title>
+  <link rel="stylesheet" href="./src/style.css?v=d58f7df">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="ui"></div>
+  <p id="loading">Loading Time of Kings…</p>
+  <script>
+    // If the game cannot start, say why instead of leaving a black screen.
+    (function () {
+      function report(text) {
+        if (window.__tok) return;
+        var box = document.getElementById('load-error') || document.body.appendChild(document.createElement('pre'));
+        box.id = 'load-error';
+        box.style.cssText = 'position:fixed;inset:12px;z-index:99;white-space:pre-wrap;color:#fff;font:14px/1.5 system-ui';
+        box.textContent = 'The game could not start. Reload the page.\n\n' + text;
+      }
+      addEventListener('error', function (e) {
+        report(e.message || 'Could not load ' + ((e.target && e.target.src) || 'a file') + '.');
+      }, true);
+      addEventListener('unhandledrejection', function (e) { report(String(e.reason)); });
+      setTimeout(function () {
+        report('Still loading after 20 seconds. The 3D library comes from the internet (cdn.jsdelivr.net), so check the connection.');
+      }, 20000);
+    })();
+  </script>
+  <script type="module" src="./src/main.js?v=d58f7df"></script>
+</body>
+</html>
