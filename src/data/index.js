@@ -1,7 +1,7 @@
-import { pieces } from './pieces.js?v=d58f7df';
-import { enemies as baseEnemies } from './enemies.js?v=d58f7df';
-import { recipes } from './recipes.js?v=d58f7df';
-import { buildTimeline } from './waves.js?v=d58f7df';
+import { pieces } from './pieces.js?v=c0c520c';
+import { enemies as baseEnemies } from './enemies.js?v=c0c520c';
+import { recipes } from './recipes.js?v=c0c520c';
+import { buildTimeline } from './waves.js?v=c0c520c';
 // Global difficulty knobs (tuned with tests/bot.mjs)
 export const TUNE = { hp: 2.2, dmg: 1.5, density: 1.8 };
 const enemies = {};

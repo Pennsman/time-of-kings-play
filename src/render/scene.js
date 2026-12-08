@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=d58f7df';
-import { FX } from './fx.js?v=d58f7df';
-import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, MAT_SOLID, MAT_GLOW } from './models.js?v=d58f7df';
-import { installCombined } from './pieceModels.js?v=d58f7df';
+import * as H from '../sim/hex.js?v=c0c520c';
+import { FX } from './fx.js?v=c0c520c';
+import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, MAT_SOLID, MAT_GLOW } from './models.js?v=c0c520c';
+import { installCombined } from './pieceModels.js?v=c0c520c';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;

@@ -1,5 +1,5 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=d58f7df';
+import * as H from '../sim/hex.js?v=c0c520c';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -108,7 +108,10 @@ export class UI {
 
     // canvas
     const cv = this.canvas;
-    cv.addEventListener('pointerdown', (e) => this.onCanvasDown(e));
+    this.ptrs = new Map(); this.pinch = null;
+    cv.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; this.pinchT = performance.now(); this.down = null; if (this.held?.drag) this.setHeld(null); return; } if (this.ptrs.size > 2) return; } this.onCanvasDown(e); });
+    const endPtr = (e) => { if (this.ptrs.delete(e.pointerId) && this.ptrs.size < 2) this.pinch = null; };
+    window.addEventListener('pointerup', endPtr); window.addEventListener('pointercancel', endPtr);
     cv.addEventListener('contextmenu', (e) => { e.preventDefault(); this.rotateCurrent(); });
     cv.addEventListener('wheel', (e) => { e.preventDefault(); this.scene.zoom?.(e.deltaY > 0 ? 1.08 : 1 / 1.08); }, { passive: false });
     window.addEventListener('pointermove', (e) => this.onMove(e));
@@ -141,6 +144,10 @@ export class UI {
   }
 
   onMove(e) {
+    if (this.ptrs?.has(e.pointerId)) {
+      this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch && this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y) || 1; this.scene.zoom?.(this.pinch.d / nd); this.pinch.d = nd; this.pinchT = performance.now(); return; }
+    }
     const d = this.down, bd = this.benchDown;
     if (bd && !bd.moved && Math.hypot(e.clientX - bd.x, e.clientY - bd.y) > 10) bd.moved = true;
     if (d) {
@@ -161,6 +168,7 @@ export class UI {
   }
 
   onUp(e) {
+    if (e.pointerType === 'touch' && (this.pinch || this.ptrs?.size > 0 || performance.now() - (this.pinchT || -1e9) < 300)) { this.down = null; this.benchDown = null; return; }
     const bd = this.benchDown, d = this.down; this.benchDown = null; this.down = null;
     const overCanvas = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
     if (bd) {
