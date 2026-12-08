@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=2db6b49';
-import { FX } from './fx.js?v=2db6b49';
-import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=2db6b49';
-import { installCombined } from './pieceModels.js?v=2db6b49';
+import * as H from '../sim/hex.js?v=70c4d82';
+import { FX } from './fx.js?v=70c4d82';
+import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=70c4d82';
+import { installCombined } from './pieceModels.js?v=70c4d82';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -13,6 +13,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const _o = new THREE.Object3D(), _c = new THREE.Color(), _c2 = new THREE.Color(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
+let _starGeo = null;
+const starGeo = () => { if (_starGeo) return _starGeo; const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 0.17 : 0.4; sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rr, Math.sin(a) * rr); } sh.closePath(); return (_starGeo = new THREE.ShapeGeometry(sh)); };
 const FILL = (color, opacity, extra = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...extra });
 const hexRingGeo = (inner, outer) => new THREE.RingGeometry(inner, outer, 6, 1, Math.PI / 6).rotateX(-Math.PI / 2);
 const hexFillGeo = (r) => new THREE.CircleGeometry(r, 6, Math.PI / 6).rotateX(-Math.PI / 2);
@@ -128,7 +130,7 @@ export class Scene3D {
     this.ghostRed = new THREE.MeshBasicMaterial({ color: 0xff3a3a, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
     this.ghostRingMats = { ok: FILL(0x9fe8ff, 0.7), bad: FILL(0xff4444, 0.8) };
     this.tethers = new Tethers(sc);
-    this.hover = null; this.selected = null; this.highlights = []; this.hlMeshes = [];
+    this.hover = null; this.selected = null; this.highlights = []; this.hlMeshes = []; this.stars = []; this.starMeshes = [];
     this.kingFlash = 0; this.shieldFlash = 0; this.lastZap = null; this.kingDead = false;
     this.raycaster = new THREE.Raycaster(); this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.resize();
@@ -292,6 +294,8 @@ export class Scene3D {
   setHover(cell) { this.hover = cell ? { q: cell.q, r: cell.r } : null; }
   setSelected(uid) { this.selected = uid ?? null; }
   setHighlights(list) { this.highlights = list || []; }
+  /** Gold stars floating on the spaces a piece's adjacency buff reaches. list = [{q,r}] */
+  setStars(list) { this.stars = list || []; }
 
   // ------------------------------------------------------------------ events -> effects
   _events(list) {
@@ -524,6 +528,12 @@ export class Scene3D {
       m.ring.material.opacity = 0.5 + 0.5 * pulse; m.fill.material.opacity = 0.1 + 0.15 * pulse; m.ring.scale.setScalar(1 + 0.04 * Math.sin(T * 6));
     });
     this.hlMeshes.forEach(m => { if (m.ring && !m.ring.visible) m.fill.visible = false; });
+    // stars
+    this.starMeshes.forEach(m => { m.visible = false; });
+    this.stars.forEach((c, i) => {
+      let m = this.starMeshes[i]; if (!m) { m = new THREE.Mesh(starGeo(), FILL(0xffd34d, 0.95)); m.renderOrder = 3; m.rotation.x = -Math.PI / 2; this.scene.add(m); this.starMeshes[i] = m; }
+      m.visible = true; m.position.set(H.cellX(c.q, c.r), 0.06 + 0.05 * Math.sin(T * 2.4 + i), H.cellZ(c.q, c.r)); m.rotation.z = T * 0.6 + i; m.scale.setScalar(0.9 + 0.1 * Math.sin(T * 3 + i));
+    });
   }
   _syncBars() {
     const q = this.cam.quaternion; _v.set(1, 0, 0).applyQuaternion(q); const rx = _v.x, ry = _v.y, rz = _v.z;

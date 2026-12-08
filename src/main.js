@@ -1,12 +1,12 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=2db6b49';
-import { data } from './data/index.js?v=2db6b49';
-import { Scene3D } from './render/scene.js?v=2db6b49';
-import { UI } from './ui/ui.js?v=2db6b49';
+import { Game, DT } from './sim/sim.js?v=70c4d82';
+import { data } from './data/index.js?v=70c4d82';
+import { Scene3D } from './render/scene.js?v=70c4d82';
+import { UI } from './ui/ui.js?v=70c4d82';
 
 const SAVE_KEY = 'timeofkings.v2';
 const SPEEDS = [1, 2, 3];
-const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.55; // tap -> halt, hang, then the rewind swings back
+const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.5; // tap -> halt, hang, then the rewind swings back
 
 const canvas = document.getElementById('view');
 const game = new Game(data);
@@ -141,10 +141,9 @@ function frame(now) {
       if (slowT >= slowDur) startHang();
       break;
     }
-    case 'hang': { // frozen moment: a tiny creep backwards, like a stretched rubber band, then it snaps into the rewind
-      hangT += dt; const x = Math.min(1, hangT / HANG_TIME);
-      view = frameAt(rewFrames, 0.012 * Math.sin(Math.PI * x) * Math.sin(Math.PI * x));
-      opts.rewind = 0.3 + 0.1 * Math.sin(Math.PI * x);
+    case 'hang': { // time held perfectly still, then the rewind eases in from a standstill
+      hangT += dt;
+      view = game.frame(); opts.rewind = 0.3;
       if (hangT >= HANG_TIME) startRewind();
       break;
     }

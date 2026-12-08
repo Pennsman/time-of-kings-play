@@ -196,3 +196,5 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 .sellzone.hot { background: rgba(200, 50, 40, .85); transform: scale(1.02); }
 .dock.selling .shop { display: none; } .dock.selling .sellzone { display: flex; }
 .slot.r0 { --rc: var(--r0); } .slot.r1 { --rc: var(--r1); } .slot.r2 { --rc: var(--r2); } .slot.r3 { --rc: var(--r3); } .slot.r4 { --rc: var(--r4); } .slot.r5 { --rc: var(--r5); }
+
+.star { color: #ffd34d; text-shadow: 0 0 4px rgba(255, 211, 77, .7); }

@@ -1,7 +1,7 @@
-import { pieces } from './pieces.js?v=2db6b49';
-import { enemies as baseEnemies } from './enemies.js?v=2db6b49';
-import { recipes } from './recipes.js?v=2db6b49';
-import { buildTimeline } from './waves.js?v=2db6b49';
+import { pieces } from './pieces.js?v=70c4d82';
+import { enemies as baseEnemies } from './enemies.js?v=70c4d82';
+import { recipes } from './recipes.js?v=70c4d82';
+import { buildTimeline } from './waves.js?v=70c4d82';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.9, dmg: 1.2, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);

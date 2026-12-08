@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=2db6b49';
-import * as H from './hex.js?v=2db6b49';
+import { makeRng } from './rng.js?v=70c4d82';
+import * as H from './hex.js?v=70c4d82';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -155,6 +155,13 @@ export class Game {
       }
     }
     return best;
+  }
+  /** Spaces a piece's adjacency buff reaches (the ones to mark with stars). Includes empty spaces; excludes its own cells and the king. */
+  affectedCells(id, q, r, rot) {
+    const a = this.data.pieces[id]?.adj; if (!a) return [];
+    const sides = SIDES[a.to || 'all'], fp = this.footprint(id, q, r, rot), own = new Set(fp.map(c => H.key(c.q, c.r))), out = [], seen = new Set();
+    for (const c of fp) for (const rel of sides) { const [dq, dr] = H.DIRS[(rel + rot) % 6], nq = c.q + dq, nr = c.r + dr, k = H.key(nq, nr); if (own.has(k) || seen.has(k) || !H.inBoard(nq, nr) || (nq === 0 && nr === 0)) continue; seen.add(k); out.push({ q: nq, r: nr }); }
+    return out;
   }
   /** Where a new piece of type id would land if dropped on anchor (q,r) (tries rotations, outward first), else near world point (gx,gz). null = no room. */
   placementFor(id, q, r, rot, gx, gz) {

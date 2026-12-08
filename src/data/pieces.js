@@ -103,9 +103,9 @@ add(def('mine', 'Land Mine', '💣', 1, 'trap', 'One big blast (55 area damage) 
   V('sphere', 0x333333, 0xff4422, 0.3, 0.35), { ...base(10), stats: { hp: 30, dmg: 55, range: 1 }, act: mines({ trigger: 0.9, boom: 1.6, every: 0.5, charges: 1, recharge: 5, color: 0xff7733 }), tags: ['trap', 'explosive'] }));
 add(def('whetstone', 'Whetstone', '🪨', 1, 'buff', 'Sharpens all neighbouring heroes: +25% damage.',
   V('prism', 0x888899, 0xddddee, 0.5, 0.4), { ...base(10), stats: { hp: 35 }, adj: { to: 'all', stats: { dmg: 0.25 }, kinds: ['hero'] }, tags: ['buff'] }));
-add(def('banner', 'War Banner', '🚩', 1, 'buff', 'Rallies the four side neighbours (not the front or back): +20% attack speed for heroes. Rotate it!',
+add(def('banner', 'War Banner', '🚩', 1, 'buff', 'Rallies * heroes: +20% attack speed.',
   V('prism', 0xcc3333, 0xffdd44, 1.4, 0.3), { ...base(14), stats: { hp: 45 }, adj: { to: 'sides', stats: { rate: 0.2 }, kinds: ['hero'] }, tags: ['buff', 'banner'] }));
-add(def('lens', 'Focus Lens', '🔍', 1, 'buff', 'Gives heroes in front of it +30% range and +10% damage. Rotate it toward the shooter.',
+add(def('lens', 'Focus Lens', '🔍', 1, 'buff', 'Focuses * heroes: +30% range and +10% damage.',
   V('orb', 0x88ddee, 0xffffff, 0.7, 0.4), { ...base(14), stats: { hp: 35 }, adj: { to: 'front', stats: { range: 0.3, dmg: 0.1 }, kinds: ['hero'] }, tags: ['buff', 'lens'] }));
 add(def('fire_oil', 'Fire Oil', '🛢️', 1, 'trap', 'Burning pool: sets enemies within 1.4 on fire (6/s for 3 s). Also a fire ingredient.',
   V('cylinder', 0xcc5511, 0xffaa22, 0.4, 0.5), { ...base(12), stats: { hp: 40, range: 1.4 }, act: aura({ every: 0.5, status: { burn: 6, dur: 3 }, color: 0xff7a1a, flyers: false }), tags: ['fire'] }));
@@ -155,7 +155,7 @@ t('captain', 'Captain', '🎖️', 2, 'hero', 'Leads from the front: neighbourin
 t('lifebloom', 'Lifebloom', '🌸', 2, 'hero', 'Stronger heals (10, faster) and +1 hp/s king regen while touching him.', V('prism', 0xffaabb, 0xaaffcc, 1.1, 0.44),
   { stats: { hp: 90, heal: 10, range: 0, rate: 1.0 }, attack: { type: 'heal' }, kingBuff: { regen: 1 }, tags: ['support', 'holy', 'life'] });
 // lancer line
-t('halberdier', 'Halberdier', '🪓', 2, 'hero', 'Wide-reaching polearm: range 3.4, hits 5 in line for 16. Boosts the hero it points at by +30% damage.', V('pyramid', 0xaa7733, 0xeeeecc, 1.4, 0.42),
+t('halberdier', 'Halberdier', '🪓', 2, 'hero', 'Wide-reaching polearm: range 3.4, hits 5 in line for 16. Boosts the * hero: +30% damage.', V('pyramid', 0xaa7733, 0xeeeecc, 1.4, 0.42),
   { arc: 60, stats: { hp: 100, dmg: 16, range: 3.4, rate: 1.0 }, attack: { type: 'melee', cleave: 5 }, adj: { to: 'tip', stats: { dmg: 0.3 }, kinds: ['hero'] }, tags: ['melee', 'reach'] });
 t('flame_lance', 'Flame Lance', '🔥', 2, 'hero', 'Burning lance thrust: 14 damage plus 8/s burn, hits 4 at range 3.4.', V('pyramid', 0xdd5522, 0xffcc44, 1.4, 0.42),
   { arc: 50, stats: { hp: 85, dmg: 14, range: 3.4, rate: 1.0 }, attack: { type: 'melee', cleave: 4, status: { burn: 8, dur: 3 } }, tags: ['melee', 'reach', 'fire'] });
@@ -193,7 +193,7 @@ t('thornwall', 'Thornwall', '🌳', 3, 'hero', 'Living wall: 600 hp, takes 30% l
   { solid: true, arc: 160, stats: { hp: 600, dmg: 14, range: 1.9, rate: 1.0 }, attack: { type: 'melee', cleave: 3 }, onDamaged: thorns({ reduce: 0.3, mulDmg: 1, flat: 6 }), adj: { to: 'all', stats: { hp: 0.2 } }, tags: ['melee', 'tank', 'thorns'] });
 t('saint', 'Saint', '😇', 3, 'hero', 'Heals 14 per 0.9 s; touching the king: +1.5 hp/s, +30 shield. Neighbours +20% hp.', V('prism', 0xffffee, 0x66aaff, 1.3, 0.46),
   { stats: { hp: 110, heal: 14, range: 0, rate: 1.1 }, attack: { type: 'heal' }, kingBuff: { regen: 1.5, shield: 30, shieldRegen: 3 }, adj: { to: 'all', stats: { hp: 0.2 } }, tags: ['support', 'holy'] });
-t('sarissa', 'Sarissa Guard', '🔱', 3, 'hero', 'Very long spear: range 4.6, narrow lane, hits 8 for 20. Hero in its tip gets +40% damage.', V('pyramid', 0xbb8833, 0xffffee, 1.7, 0.42),
+t('sarissa', 'Sarissa Guard', '🔱', 3, 'hero', 'Very long spear: range 4.6, narrow lane, hits 8 for 20. Boosts the * hero: +40% damage.', V('pyramid', 0xbb8833, 0xffffee, 1.7, 0.42),
   { arc: 40, stats: { hp: 110, dmg: 20, range: 4.6, rate: 1.0 }, attack: { type: 'melee', cleave: 8 }, adj: { to: 'tip', stats: { dmg: 0.4 }, kinds: ['hero'] }, tags: ['melee', 'reach'] });
 t('bombardier', 'Bombardier', '🧨', 3, 'hero', 'Lobs 38-damage bombs (radius 1.8) and keeps a spike trap under its feet.', V('cylinder', 0x663322, 0xff8833, 1.0, 0.46),
   { stats: { hp: 75, dmg: 38, range: 5, rate: 1.0 }, attack: { type: 'lob', splash: 1.8, speed: 9 }, act: mines({ mul: 0.4, trigger: 0.9, boom: 1.2, every: 0.6, color: 0xff8833 }), tags: ['ranged', 'explosive', 'trap'] });
@@ -221,7 +221,7 @@ t('juggernaut', 'Juggernaut', '🗿', 4, 'hero', 'Unstoppable: 1100 hp, takes 40
   { solid: true, arc: 180, stats: { hp: 1100, dmg: 28, range: 2.1, rate: 1.1 }, attack: { type: 'melee', cleave: 3 }, onDamaged: thorns({ reduce: 0.4, mulDmg: 1, flat: 8 }), kingBuff: { armor: 0.2 }, adj: { to: 'all', stats: { hp: 0.3, dmg: 0.15 } }, tags: ['melee', 'tank', 'thorns'] });
 t('archangel', 'Archangel', '👼', 4, 'hero', 'Heals 22 at 1.3/s, smites the nearest foe for 40 every 2.5 s; king touching: +2.5 hp/s +60 shield; neighbouring heroes +20% damage, +15% speed, +25% hp.', V('prism', 0xfff8cc, 0x77bbff, 1.7, 0.5),
   { stats: { hp: 140, heal: 22, dmg: 40, range: 6, rate: 1.3 }, attack: { type: 'heal' }, act: strike({ every: 2.5, color: 0xfff8aa }), kingBuff: { regen: 2.5, shield: 60, shieldRegen: 5 }, adj: { to: 'all', stats: { dmg: 0.2, rate: 0.15, hp: 0.25 }, kinds: ['hero'] }, tags: ['support', 'holy'] });
-t('dragoon_lance', 'Dragoon Lance', '🐲', 4, 'hero', 'Colossal burning lance: range 5.5, hits 12 in a lane for 34 + burn; hero in its tip gets +50% damage.', V('pyramid', 0xdd4411, 0xffee88, 2.0, 0.46),
+t('dragoon_lance', 'Dragoon Lance', '🐲', 4, 'hero', 'Colossal burning lance: range 5.5, hits 12 in a lane for 34 + burn; boosts the * hero: +50% damage.', V('pyramid', 0xdd4411, 0xffee88, 2.0, 0.46),
   { arc: 36, stats: { hp: 130, dmg: 34, range: 5.5, rate: 1.1 }, attack: { type: 'melee', cleave: 12, status: { burn: 10, dur: 3 } }, adj: { to: 'tip', stats: { dmg: 0.5 }, kinds: ['hero'] }, tags: ['melee', 'reach', 'fire'] });
 t('powder_master', 'Powder Master', '💥', 4, 'hero', '50-damage bombs (radius 2.4) and four mines at its feet (60 damage each, 3 s recharge).', V('cylinder', 0x553311, 0xff6622, 1.2, 0.52),
   { stats: { hp: 100, dmg: 50, range: 6.5, rate: 1.0 }, attack: { type: 'lob', splash: 2.4, speed: 9 }, act: mines({ mul: 1.0, trigger: 1.0, boom: 1.8, every: 0.5, charges: 4, recharge: 3, color: 0xff6622 }), tags: ['ranged', 'explosive', 'trap'] });
@@ -230,7 +230,7 @@ t('storm_pit', 'Storm Pit', '🌪️', 4, 'aura', 'A vortex (radius 2.6): 10 dam
       (g, p, dt) => { const m = p.mem; m.sc = (m.sc ?? 1) - dt; if (m.sc > 0) return; const tg = g.nearestEnemy(p.x, p.z, 6 * rng(p)); if (!tg) { m.sc = 0.15; return; } m.sc = rate(p, 1.8); if (!g.spendMana(p)) return; g.emit({ type: 'zap', x: tg.x, z: tg.z, color: 0xfff27a }); g.damageEnemy(tg, 45 * (1 + 0.5 * (p.lvl - 1)) * (1 + (p.buffs.dmg || 0)), p, { color: 0xfff27a, pierceArmor: true }); let cur = tg; const seen = new Set([tg]); for (let i = 0; i < 2; i++) { let nx = null, nd = 3; for (const e of g.run.enemies) { if (e.dead || seen.has(e)) continue; const dd = Math.hypot(e.x - cur.x, e.z - cur.z); if (dd < nd) { nd = dd; nx = e; } } if (!nx) break; seen.add(nx); cur = nx; g.emit({ type: 'zap', x: nx.x, z: nx.z, color: 0xfff27a }); g.damageEnemy(nx, 27 * (1 + 0.5 * (p.lvl - 1)), p, { color: 0xfff27a, pierceArmor: true }); } }), tags: ['aura', 'lightning', 'frost'] });
 t('sanctuary', 'Sanctuary', '⛪', 4, 'buff', 'Touching the king: +120 shield (8/s), 25% damage reduction, +3 hp/s, +30% king damage. Neighbours +40% hp; pulses 6 heal to neighbours every 2 s.', V('prism', 0xeef4ff, 0xffdd66, 1.4, 0.56),
   { stats: { hp: 140 }, kingBuff: { shield: 120, shieldRegen: 8, armor: 0.25, regen: 3, dmg: 0.3 }, adj: { to: 'all', stats: { hp: 0.4 } }, act: pulseHeal({ every: 2, amt: 6 }), tags: ['ward', 'life', 'holy'] });
-t('archmage', 'Archmage', '🧙', 4, 'hero', 'Colossal arcane blasts: 55 damage, radius 2.8, range 8. Touching the king: +40 shield. Front neighbours +30% damage.', V('cone', 0x6633bb, 0xffddff, 1.8, 0.55),
+t('archmage', 'Archmage', '🧙', 4, 'hero', 'Colossal arcane blasts: 55 damage, radius 2.8, range 8. Touching the king: +40 shield. Empowers * heroes: +30% damage.', V('cone', 0x6633bb, 0xffddff, 1.8, 0.55),
   { arc: 240, stats: { hp: 100, dmg: 55, range: 8, rate: 0.8 }, attack: { type: 'lob', splash: 2.8, speed: 9 }, kingBuff: { shield: 40, shieldRegen: 3 }, adj: { to: 'front', stats: { dmg: 0.3 }, kinds: ['hero'] }, tags: ['ranged', 'magic'] });
 
 // =====================================================================================================
@@ -265,7 +265,7 @@ t('eternal_phoenix', 'Eternal Phoenix', '🔥', 5, 'hero', 'Five blazing piercin
   { arc: 150, stats: { hp: 180, dmg: 18, range: 9.5, rate: 1.7 }, attack: { type: 'shot', shots: 5, speed: 20, pierce: 3, status: { burn: 12, slow: 0.5, dur: 3 } }, pool: 30, onKill: (g) => { const k = g.run.king; k.hp = Math.min(k.maxHp, k.hp + 3); g.meta.gold += 1; g.run.loot += 1; }, tags: ['ranged', 'fire', 'holy', 'mythic'] });
 t('seraph_bastion', 'Seraph Bastion', '🏛️', 5, 'hero', 'An angel in a fortress: 1800 hp, 40% less damage, 40-damage swings cleaving 5, heals all neighbours 14 every 1.5 s. King touching: +4 hp/s, +150 shield, 30% reduction. Neighbours +25% damage, +40% hp.', V('box', 0xfff2cc, 0xffaa22, 2.0, 0.72),
   { solid: true, arc: 200, stats: { hp: 1800, dmg: 40, range: 2.3, rate: 1.2 }, attack: { type: 'melee', cleave: 5 }, onDamaged: thorns({ reduce: 0.4, mulDmg: 1, flat: 10 }), act: pulseHeal({ every: 1.5, amt: 14 }), kingBuff: { regen: 4, shield: 150, shieldRegen: 8, armor: 0.3 }, adj: { to: 'all', stats: { hp: 0.4, dmg: 0.25 } }, pool: 20, tags: ['melee', 'tank', 'holy', 'mythic'] });
-t('world_ender', 'World Ender', '🌍', 5, 'hero', 'Calls down colossal 95-damage meteors (radius 3.4, range 9.5, burn 14/s). Each cast costs 10 mana. +50 pool; front neighbours +40% damage.', V('cone', 0x551188, 0xff8844, 2.3, 0.62),
+t('world_ender', 'World Ender', '🌍', 5, 'hero', 'Calls down colossal 95-damage meteors (radius 3.4, range 9.5, burn 14/s). Each cast costs 10 mana. +50 pool; empowers * heroes: +40% damage.', V('cone', 0x551188, 0xff8844, 2.3, 0.62),
   { arc: 250, stats: { hp: 140, dmg: 95, range: 9.5, rate: 0.7 }, attack: { type: 'lob', splash: 3.4, speed: 10, status: { burn: 14, dur: 3 } }, pool: 50, manaRegen: 1.5, adj: { to: 'front', stats: { dmg: 0.4 }, kinds: ['hero'] }, tags: ['ranged', 'magic', 'fire', 'mythic'] });
 
 // ---- post-processing: rarity of bases, mana users ----

@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=2db6b49';
-import { RARITIES, GOLD } from '../sim/sim.js?v=2db6b49';
+import * as H from '../sim/hex.js?v=70c4d82';
+import { RARITIES, GOLD } from '../sim/sim.js?v=70c4d82';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -311,6 +311,7 @@ export class UI {
       return `<div>${LABEL[key] || key}: <b>${fmt(base * lv * (1 + buff))}</b>${buff ? ` <span class="buff">${buff > 0 ? '+' : ''}${Math.round(buff * 100)}%</span>` : ''}</div>`;
     }).join('');
   }
+  descHtml(t) { return esc(t || '').replace(/\*/g, '<span class="star">★</span>'); }
   spaces(d) { const n = d.shape?.length || 1; return n > 1 ? `<span class="sp">⬡ ${n} spaces</span>` : ''; }
   /** Recipe view: partners are shown, results are black silhouettes until the player has owned them. */
   recipesHtml(id) {
@@ -338,7 +339,7 @@ export class UI {
     const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>`; };
     if (mode === 'shop') {
       const id = this.meta.shop[this.shopSel], d = this.pdef(id), price = g.priceOf(id);
-      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.manaLines(id)}`;
+      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.manaLines(id)}`;
       el.innerHTML = `${head(id, '', `${esc(d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''} ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>Buy · 🪙${price}</button></div>`;
       return;
     }
@@ -347,14 +348,15 @@ export class UI {
     const arc = d.arc && d.arc < 360 ? `<div class="sub">Attack arc ${d.arc}° · facing ${l.rot * 60}°</div>` : '';
         const plan = g.planCombos(); const pc = plan.find((c) => c.uids.includes(l.uid)), bl = plan.blocked.find((c) => c.uids.includes(l.uid));
     const fuse = pc ? `<div class="note fuse">✨ After this fight: ${pc.uids.map((u) => this.icon(this.layoutOf(u)?.id)).join(' + ')} fuse into <b>${this.owned.has(pc.out) ? esc(this.name(pc.out)) : '???'}</b> ${this.rarBadge(pc.out)}</div>` : bl ? `<div class="note warn">⚠ Could fuse into a ${this.rname(bl.out)} piece, but it needs more free room (${this.pdef(bl.out).shape?.length || 1} spaces).</div>` : '';
-    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${kb}${this.manaLines(l.id, p)}${fuse}`;
+    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${kb}${this.manaLines(l.id, p)}${fuse}`;
     el.innerHTML = `${head(l.id, '', `${esc(d.kind || '')} · <span id="php"></span> ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button></div>`;
   }
   adjLine(d, lvl) {
     if (!d.adj) return '';
     const parts = Object.entries(d.adj.stats || {}).filter(([k]) => k !== 'manaCost').map(([k, v]) => `${LABEL[k] || k} ${v > 0 ? '+' : ''}${Math.round(v * 100 * (1 + 0.35 * (lvl - 1)))}%`);
     if (!parts.length) return '';
-    return `<div class="note">Buffs ${SIDE_TXT[d.adj.to || 'all']}: ${parts.join(', ')}${d.adj.kinds ? ' (' + d.adj.kinds.join('/') + ')' : ''}</div>`;
+    const where = (d.adj.to || 'all') === 'all' ? 'all neighbours' : '<span class="star">★</span> spaces';
+    return `<div class="note">Buffs ${where}: ${parts.join(', ')}${d.adj.kinds ? ' (' + d.adj.kinds.join('/') + ')' : ''}</div>`;
   }
   updatePanelDynamic() {
     if (this.el.panel.hidden || !this.selected) return;
@@ -388,6 +390,7 @@ export class UI {
         if (h.src === 'shop') { spot = hv || gp ? g.placementFor(id, hv?.q, hv?.r, undefined, gp?.x, gp?.z) : null; if (spot) rot = spot.rot; }
         else if (hv) { valid = g.footprintFree(id, hv.q, hv.r, rot, ownUid) || (g.cellsOf(this.layoutOf(ownUid)).length === 1 && !!g.inLayout(hv.q, hv.r) && g.cellsOf(g.inLayout(hv.q, hv.r)).length === 1); spot = { q: hv.q, r: hv.r, rot }; }
         sc.setGhost?.(id, spot, rot, valid); sc.setHover?.(spot ? { q: spot.q, r: spot.r } : null);
+        this._ghostSpot = spot ? { id, q: spot.q, r: spot.r, rot } : null;
         const fp = spot ? g.footprint(id, spot.q, spot.r, rot) : null;
         if (fp) subj = { id, uid: ownUid, x: fp.reduce((a, c) => a + H.cellX(c.q, c.r), 0) / fp.length, z: fp.reduce((a, c) => a + H.cellZ(c.q, c.r), 0) / fp.length };
         else if (ownUid >= 0) { const p = g.run.pieces.find((x) => x.uid === ownUid); if (p) subj = { id, uid: ownUid, x: p.x, z: p.z }; }
@@ -413,6 +416,12 @@ export class UI {
       if (tethers.length > 24) tethers.length = 24;
     }
     sc.setTethers?.(tethers);
+    // ★ spaces reached by adjacency buffs: every placed piece with a directional buff, plus whatever is held / tapped / previewed
+    const stars = new Map(); const addStars = (list) => { for (const c of list) stars.set(H.key(c.q, c.r), c); };
+    for (const l of this.meta.layout) { const d = this.pdef(l.id); if (d.adj && (d.adj.to || 'all') !== 'all') addStars(g.affectedCells(l.id, l.q, l.r, l.rot)); }
+    if (this._ghostSpot && this.held) addStars(g.affectedCells(this._ghostSpot.id, this._ghostSpot.q, this._ghostSpot.r, this._ghostSpot.rot));
+    else if (this.selected) { const l = this.layoutOf(this.selected); if (l) addStars(g.affectedCells(l.id, l.q, l.r, l.rot)); }
+    sc.setStars?.([...stars.values()]);
     const sig = hl.map((x) => x.q + ',' + x.r + x.color).join(';');
     if (sig !== this.hlSig) { this.hlSig = sig; sc.setHighlights?.(hl); }
   }
