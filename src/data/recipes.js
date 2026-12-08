@@ -49,4 +49,17 @@ export const recipes = [
   { a: 'steam_vent', b: 'lightning_rod', out: 'storm_pit' },
   { a: 'aegis', b: 'bell', out: 'sanctuary' },
   { a: 'meteor_mage', b: 'magic_orb', out: 'archmage' },
+  // mana line
+  { a: 'mage', b: 'mana_crystal', out: 'arcanist' },
+  { a: 'mage', b: 'conduit', out: 'runemage' },
+  { a: 'cleric', b: 'mana_crystal', out: 'wellspring' },
+  { a: 'mana_crystal', b: 'conduit', out: 'mana_font' },
+  { a: 'lightning_rod', b: 'conduit', out: 'arc_conductor' },
+  { a: 'arcanist', b: 'lens', out: 'prism_mage' },
+  { a: 'mana_font', b: 'magic_orb', out: 'aether_core' },
+  { a: 'aether_core', b: 'iron_charm', out: 'aegis_nexus' },
+  // mythic fusions
+  { a: 'phoenix_bow', b: 'chrono_mage', out: 'eternal_phoenix' },
+  { a: 'archangel', b: 'juggernaut', out: 'seraph_bastion' },
+  { a: 'archmage', b: 'dragoon_lance', out: 'world_ender' },
 ];

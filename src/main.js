@@ -1,10 +1,10 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=c0c520c';
-import { data } from './data/index.js?v=c0c520c';
-import { Scene3D } from './render/scene.js?v=c0c520c';
-import { UI } from './ui/ui.js?v=c0c520c';
+import { Game, DT } from './sim/sim.js?v=2649e76';
+import { data } from './data/index.js?v=2649e76';
+import { Scene3D } from './render/scene.js?v=2649e76';
+import { UI } from './ui/ui.js?v=2649e76';
 
-const SAVE_KEY = 'timeofkings.v1';
+const SAVE_KEY = 'timeofkings.v2';
 const SPEEDS = [1, 2, 3];
 const SLOW_TIME = 1.0, FELL_TIME = 1.5;
 
@@ -15,7 +15,7 @@ const game = new Game(data);
 function sanitize(m) {
   const P = data.pieces;
   m.layout = (m.layout || []).filter((l) => P[l.id]);
-  m.bench = (m.bench || []).filter((b) => P[b.id]).slice(0, 10);
+  m.bench = [];
   if (Array.isArray(m.shop)) m.shop = m.shop.map((id) => (id && P[id] ? id : null)); else delete m.shop;
   if (!(m.round >= 1)) m.round = 1;
   return m;
@@ -47,7 +47,7 @@ const ctrl = {
   cycleSpeed() { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; },
   hourglass() {
     if ((phase !== 'run' && phase !== 'paused') || !game.charged() || game.run.over) return;
-    ui.cancelAll(); startSlow(false);
+    ui.cancelAll(); game.run.invuln = true; startSlow(false);
   },
   newGame() {
     const fresh = new Game(data).exportMeta();
@@ -71,7 +71,7 @@ game.emit = (e) => {
 function startSlow(didFall) {
   fell = didFall; phase = 'slowing'; slowT = 0; slowDur = didFall ? FELL_TIME : SLOW_TIME;
   document.body.classList.add('slowing');
-  if (didFall) ui.banner('THE KING FELL', 'bad', 2200, 'Time unravels…');
+  if (didFall) ui.banner('THE KING FELL', 'bad', 2200, 'Everything unravels…');
   else ui.banner('⏳ Time bends…', '', 1400);
 }
 
@@ -84,14 +84,16 @@ function startRewind() {
 }
 
 function finishRewind() {
-  const success = game.rewind();
+  const res = game.rewind();
   document.body.classList.remove('rewinding');
   phase = 'plan'; acc = 0; chargedShown = false;
   save();
   ui.cancelAll();
-  if (success && game.meta.won) { ui.banner('VICTORY', 'good', 3200, 'The king endures'); ui.showVictory(); }
-  else if (success) ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds · press Start`);
-  else ui.banner('Try again', '', 2000, 'Spend your gold and rebuild');
+  if (res.reset) ui.banner('STARTING OVER', 'bad', 3200, `The king fell in round ${res.reached}. Best: round ${res.best.round}`);
+  else if (game.meta.won) { ui.banner('VICTORY', 'good', 3200, 'The king endures'); ui.showVictory(); }
+  else {
+    ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds` + (res.combos.length ? ` · ${res.combos.length} fusion${res.combos.length > 1 ? 's' : ''}!` : ''));
+  }
 }
 
 function frameAt(frames, p) {

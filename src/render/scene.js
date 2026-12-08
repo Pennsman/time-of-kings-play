@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=c0c520c';
-import { FX } from './fx.js?v=c0c520c';
-import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, MAT_SOLID, MAT_GLOW } from './models.js?v=c0c520c';
-import { installCombined } from './pieceModels.js?v=c0c520c';
+import * as H from '../sim/hex.js?v=2649e76';
+import { FX } from './fx.js?v=2649e76';
+import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, MAT_SOLID, MAT_GLOW } from './models.js?v=2649e76';
+import { installCombined } from './pieceModels.js?v=2649e76';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -182,6 +182,7 @@ export class Scene3D {
     if (!p) return null;
     const c = H.xzToCell(p.x, p.z); return H.inBoard(c.q, c.r) ? c : null;
   }
+  groundPoint(clientX, clientY) { const ray = this._ray(clientX, clientY), p = ray.intersectPlane(this.plane, _v); return p ? { x: p.x, z: p.z } : null; }
   cellAt(clientX, clientY) { const c = this._planeCell(clientX, clientY); return c && !(c.q === 0 && c.r === 0) ? { q: c.q, r: c.r } : null; }
   pieceAt(clientX, clientY) {
     this._ray(clientX, clientY);
@@ -242,6 +243,7 @@ export class Scene3D {
           this.lastZap = { x: e.x, z: e.z, t: this.time }; break;
         }
         case 'heal': for (let i = 0; i < 6; i++) fx.rise(e.x, 0.3 + Math.random() * 0.4, e.z, 0x7dffa0, { size: 0.09, vy: 1.3, life: 0.9 }); fx.ring(e.x, e.z, 0.2, 0.8, 0x7dffa0, 0.4); break;
+        case 'fizzle': for (let i = 0; i < 5; i++) fx.rise(e.x, 1.1 + Math.random() * 0.4, e.z, 0x6aa8ff, { size: 0.08, vy: 0.8, life: 0.7, spread: 0.5 }); fx.ring(e.x, e.z, 0.1, 0.5, 0x5577aa, 0.3); break;
         case 'upgrade': if (e.x != null) { for (let i = 0; i < 9; i++) fx.rise(e.x, 0.3, e.z, 0xffd34d, { size: 0.14, vy: 2.2 + Math.random(), life: 1.1, spread: 0.9 }); fx.ring(e.x, e.z, 0.2, 1.4, 0xffd34d, 0.6); fx.puff(e.x, 0.6, e.z, 0xffe9a0, 1.4, 0.35, 0.4); } break;
         case 'combine': {
           fx.puff(e.x, 0.7, e.z, 0xffffff, 3.2, 0.4, 0.2); fx.ring(e.x, e.z, 0.2, 2.2, 0xffe9a0, 0.6); fx.ring(e.x, e.z, 0.1, 1.2, 0xffffff, 0.4);

@@ -1,10 +1,12 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=c0c520c';
-import * as H from './hex.js?v=c0c520c';
+import { makeRng } from './rng.js?v=2649e76';
+import * as H from './hex.js?v=2649e76';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
 export const SPAWN_DIST = 15;
+export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+export const BASE_MANA = 20;
 export const targetFor = (round) => Math.min(MAX_T, 10 + 5 * (round - 1));
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const PIECE_R = 0.72;
@@ -18,10 +20,23 @@ export class Game {
     for (const r of data.recipes) this.recipeMap.set([r.a, r.b].sort().join('|'), r.out);
     // combined pieces without an explicit cost cost the sum of their parts
     for (let i = 0; i < 6; i++) for (const r of data.recipes) { const o = data.pieces[r.out]; if (o && o.cost == null && data.pieces[r.a]?.cost != null && data.pieces[r.b]?.cost != null) o.cost = data.pieces[r.a].cost + data.pieces[r.b].cost; }
-    this.meta = { gold: opts.gold ?? 70, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0 };
+    // rarity: bases declare def.rarity (default 0); a combined piece is one rarity above its best ingredient
+    for (const d of Object.values(data.pieces)) if (d.rarity == null && d.shop) d.rarity = 0;
+    for (let i = 0; i < 8; i++) for (const r of data.recipes) { const a = data.pieces[r.a], b = data.pieces[r.b], o = data.pieces[r.out]; if (a?.rarity != null && b?.rarity != null && o) o.rarity = Math.min(5, Math.max(a.rarity, b.rarity) + 1); }
+    this.meta = this.freshMeta(opts.gold ?? 70, { round: 1, t: 0, runs: 1 });
     this.events = [];
     this.rollShop(true);
     this.newRun();
+  }
+  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best }; }
+  /** Edits (buy, place, move, rotate, upgrade, sell) are only possible before the fight starts. */
+  editable() { return this.run.t === 0 && !this.run.over; }
+  manaCost(p, base = p.def.mana) { if (!base) return 0; return Math.max(0, base * (1 + (p.buffs.manaCost || 0)) + (p.buffs.manaFlat || 0)); }
+  /** Spend mana for one activation of piece p. Returns false (and emits 'fizzle') if the shared pool is too low. */
+  spendMana(p, base = p.def.mana) {
+    if (!base) return true; const c = this.manaCost(p, base), r = this.run;
+    if (r.mana + 1e-9 < c) { this.emit({ type: 'fizzle', x: p.x, z: p.z }); p.fizzT = r.t; return false; }
+    r.mana -= c; return true;
   }
 
   // ---------- helpers for defs ----------
@@ -82,7 +97,7 @@ export class Game {
   }
   healPiece(p, amt) { p.hp = Math.min(p.maxHp, p.hp + amt); }
   damageKing(dmg, src) {
-    const k = this.run.king; if (this.run.over) return;
+    const k = this.run.king; if (this.run.over || this.run.invuln) return;
     dmg *= (1 - Math.min(0.8, k.armor));
     if (k.shield > 0) { const a = Math.min(k.shield, dmg); k.shield -= a; dmg -= a; this.emit({ type: 'shield', x: 0, z: 0 }); }
     k.hp -= dmg; k.hitT = this.run.t; if (dmg > 0) this.emit({ type: 'khit', x: 0, z: 0, dmg });
@@ -109,40 +124,52 @@ export class Game {
     m.shop = pick;
   }
   reroll() { if (this.meta.gold < 5) return false; this.meta.gold -= 5; this.meta.rolls++; this.rollShop(); return true; }
-  buy(i) { const id = this.meta.shop[i]; if (!id) return false; const c = this.priceOf(id); if (this.meta.gold < c || this.meta.bench.length >= 10) return false; this.meta.gold -= c; this.meta.bench.push({ id, inv: c }); this.meta.shop[i] = null; return true; }
-  place(benchIdx, q, r, rot = 0) {
-    const b = this.meta.bench[benchIdx]; if (!b || !this.cellFree(q, r)) return null;
-    this.meta.bench.splice(benchIdx, 1);
-    const l = { uid: this.meta.uidN++, id: b.id, q, r, rot, lvl: 1, inv: b.inv };
-    this.meta.layout.push(l); this.recompute(); return this.combine(l.uid) || [l];
+  outwardRot(q, r) { const x = H.cellX(q, r), z = H.cellZ(q, r); return ((Math.round(Math.atan2(z, x) / (Math.PI / 3)) % 6) + 6) % 6; }
+  /** Free buildable cell nearest to world point (gx,gz) (default: nearest the king). */
+  autoCell(gx = 0, gz = 0) { let best = null, bd = 1e9; for (const c of H.allCells()) { if (!this.cellFree(c.q, c.r)) continue; const d = Math.hypot(H.cellX(c.q, c.r) - gx, H.cellZ(c.q, c.r) - gz) + H.hexDist(c.q, c.r) * 0.001; if (d < bd) { bd = d; best = c; } } return best; }
+  /** Buy shop offer i and put it on cell (q,r) (or the free cell nearest (gx,gz) if that is missing/taken). Returns the layout piece or null (see this.err). */
+  buy(i, q, r, rot, gx, gz) {
+    this.err = '';
+    if (!this.editable()) { this.err = 'Locked during the fight'; return null; }
+    const id = this.meta.shop[i]; if (!id) { this.err = 'Sold'; return null; }
+    const c = this.priceOf(id); if (this.meta.gold < c) { this.err = 'Not enough gold'; return null; }
+    let cell = (q != null && this.cellFree(q, r)) ? { q, r } : this.autoCell(gx, gz);
+    if (!cell) { this.err = 'Board is full'; return null; }
+    this.meta.gold -= c; this.meta.shop[i] = null;
+    const l = { uid: this.meta.uidN++, id, q: cell.q, r: cell.r, rot: rot ?? this.outwardRot(cell.q, cell.r), lvl: 1, inv: c };
+    this.meta.layout.push(l); this.recompute(); return l;
   }
   move(uid, q, r) {
+    if (!this.editable()) return null;
     const l = this.meta.layout.find(x => x.uid === uid); if (!l || !H.inBoard(q, r) || (q === 0 && r === 0)) return null;
     const o = this.inLayout(q, r);
     if (o && o !== l) { o.q = l.q; o.r = l.r; }
-    l.q = q; l.r = r; this.recompute();
-    const res = this.combine(l.uid) || (o && this.combine(o.uid)) || [];
-    return res.length ? res : [l];
+    l.q = q; l.r = r; this.recompute(); return l;
   }
-  benchToBoardOrSell(i) { const b = this.meta.bench[i]; if (!b) return; this.meta.gold += Math.floor(b.inv * 0.7); this.meta.bench.splice(i, 1); }
-  rotate(uid, d = 1) { const l = this.meta.layout.find(x => x.uid === uid); if (!l) return; l.rot = (l.rot + d + 6) % 6; this.recompute(); }
-  upgrade(uid) { const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv += c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
-  sell(uid) { const i = this.meta.layout.findIndex(x => x.uid === uid); if (i < 0) return false; this.meta.gold += this.sellValue(this.meta.layout[i]); this.meta.layout.splice(i, 1); this.recompute(); return true; }
+  rotate(uid, d = 1) { if (!this.editable()) return; const l = this.meta.layout.find(x => x.uid === uid); if (!l) return; l.rot = (l.rot + d + 6) % 6; this.recompute(); }
+  upgrade(uid) { if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv += c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
+  sell(uid) { if (!this.editable()) return false; const i = this.meta.layout.findIndex(x => x.uid === uid); if (i < 0) return false; this.meta.gold += this.sellValue(this.meta.layout[i]); this.meta.layout.splice(i, 1); this.recompute(); return true; }
   recipeFor(a, b) { return this.recipeMap.get([a, b].sort().join('|')) || null; }
-  /** Combine piece uid with an adjacent partner if a recipe exists; cascades. Returns [resultLayout] or null. */
-  combine(uid) {
-    let l = this.meta.layout.find(x => x.uid === uid); if (!l) return null; let did = null;
-    for (let guard = 0; guard < 8; guard++) {
-      let found = null;
-      for (const [dq, dr] of H.DIRS) { const n = this.inLayout(l.q + dq, l.r + dr); if (!n) continue; const out = this.recipeFor(l.id, n.id); if (out) { found = { n, out }; break; } }
-      if (!found) break;
-      const { n, out } = found;
-      this.meta.layout = this.meta.layout.filter(x => x !== n);
-      l.id = out; l.lvl = Math.max(l.lvl, n.lvl); l.inv += n.inv; did = l;
-      this.recompute();
-      this.emit({ type: 'combine', x: H.cellX(l.q, l.r), z: H.cellZ(l.q, l.r), id: out, uid: l.uid });
+  /** Which adjacent pairs will fuse after this fight. Each piece joins at most one fusion per fight. */
+  planCombos() {
+    const used = new Set(), out = [];
+    for (const l of [...this.meta.layout].sort((x, y) => x.uid - y.uid)) {
+      if (used.has(l.uid)) continue; let best = null, bs = -1;
+      for (const [dq, dr] of H.DIRS) { const n = this.inLayout(l.q + dq, l.r + dr); if (!n || used.has(n.uid)) continue; const o = this.recipeFor(l.id, n.id); if (!o) continue; const sc = (this.data.pieces[o]?.rarity ?? 0) * 1000 - n.uid; if (sc > bs) { bs = sc; best = { n, o }; } }
+      if (best) { used.add(l.uid); used.add(best.n.uid); out.push({ a: l.uid, b: best.n.uid, out: best.o }); }
     }
-    return did ? [did] : null;
+    return out;
+  }
+  /** Fuse everything planCombos() found. Called after a won fight. */
+  combineAll() {
+    const res = [];
+    for (const c of this.planCombos()) {
+      const a = this.meta.layout.find(x => x.uid === c.a), b = this.meta.layout.find(x => x.uid === c.b); if (!a || !b) continue;
+      this.meta.layout = this.meta.layout.filter(x => x !== b);
+      a.id = c.out; a.lvl = Math.max(a.lvl, b.lvl); a.inv += b.inv; res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
+    }
+    if (res.length) { this.recompute(); for (const r of res) this.emit({ type: 'combine', x: H.cellX(r.q, r.r), z: H.cellZ(r.q, r.r), id: r.id, uid: r.uid }); }
+    return res;
   }
 
   /** Rebuild runtime pieces + adjacency from the layout. Keeps hp of surviving pieces. */
@@ -171,25 +198,35 @@ export class Game {
     }
     for (const p of pieces) { p.maxHp = this.stat(p, 'hp') || 1; if (p._fresh) p.hp = p.maxHp; else p.hp = Math.min(p.hp, p.maxHp); if (p.def.onPlace && p._fresh) p.def.onPlace(this, p); }
     run.pieces = pieces; run.kb = kb;
+    let pool = BASE_MANA, regen = 1;
+    for (const p of pieces) { const lm = 1 + 0.25 * (p.lvl - 1); pool += (p.def.pool ?? (2 + (p.def.tier || 1))) * lm; regen += (p.def.manaRegen || 0) * lm; }
+    run.maxMana = pool; run.manaRegen = regen + pool * 0.012;
+    run.mana = run.t === 0 ? pool : Math.min(run.mana ?? pool, pool);
     const k = run.king; k.armor = kb.armor; k.shieldMax = kb.shield; if (k.shield > k.shieldMax) k.shield = k.shieldMax;
   }
 
   exportMeta() { return JSON.parse(JSON.stringify(this.meta)); }
-  importMeta(m) { this.meta = Object.assign(this.meta, m); this.newRun(); }
+  importMeta(m) {
+    m = { ...m }; if (m.bench?.length) { m.gold = (m.gold || 0) + m.bench.reduce((a, b) => a + Math.floor(b.inv * 0.7), 0); } m.bench = [];
+    this.meta = Object.assign(this.freshMeta(70, { round: 1, t: 0, runs: 1 }), m); this.newRun();
+  }
 
   // ---------- run ----------
   newRun() {
-    this.run = { t: 0, tick: 0, rng: makeRng(424242), king: { hp: 100, maxHp: 100, shield: 0, shieldMax: 0, armor: 0, hitT: -9, cd: 0 }, enemies: [], projs: [], pieces: [], deadUids: new Set(), nextId: 1, spawnIdx: 0, loot: 0, kills: 0, over: false, failed: false, frames: [], kb: {}, finished: false };
+    this.run = { t: 0, tick: 0, rng: makeRng(424242), king: { hp: 100, maxHp: 100, shield: 0, shieldMax: 0, armor: 0, hitT: -9, cd: 0 }, mana: 0, maxMana: BASE_MANA, manaRegen: 1, invuln: false, enemies: [], projs: [], pieces: [], deadUids: new Set(), nextId: 1, spawnIdx: 0, loot: 0, kills: 0, over: false, failed: false, frames: [], kb: {}, finished: false };
     this.recompute();
     this.run.frames.push(this.frame());
   }
-  /** Time loop: keep loot (gold) and board; restart. If the hourglass was charged the round target grows. */
+  /** Hourglass pressed (or king fell). Won fight: fuse combos, next round, keep gold + board. Lost fight: the whole game starts over. */
   rewind() {
-    const r = this.run, m = this.meta; m.loops++; m.bestT = Math.max(m.bestT, r.t);
+    const r = this.run, m = this.meta; m.loops++; m.bestT = Math.max(m.bestT, r.t); m.best.t = Math.max(m.best.t || 0, r.t);
     const success = r.t >= this.target() && !r.failed;
-    if (success) { if (this.target() >= MAX_T) m.won = true; else m.round++; }
-    m.rolls = 0; this.rollShop();
-    this.newRun(); return success;
+    if (!success) { const reached = m.round, best = { round: Math.max(m.best.round, reached), t: m.best.t, runs: (m.best.runs || 1) + 1 }; this.meta = this.freshMeta(70, best); this.rollShop(); this.newRun(); return { success: false, reset: true, reached, best, combos: [] }; }
+    const combos = this.combineAll();
+    m.gold += 8 + 3 * m.round; // round-clear bonus
+    if (this.target() >= MAX_T) m.won = true; else m.round++;
+    m.best.round = Math.max(m.best.round, m.round);
+    m.rolls = 0; this.rollShop(); this.newRun(); return { success: true, reset: false, combos };
   }
 
   step() {
@@ -198,12 +235,13 @@ export class Game {
     // spawns
     const tl = this.data.timeline; while (run.spawnIdx < tl.length && tl[run.spawnIdx].t <= t) this.spawn(tl[run.spawnIdx++]);
     // survival income
-    run.income = (run.income || 0) + DT * (0.4 + t / 60); if (run.income >= 1) { const g = Math.floor(run.income); run.income -= g; this.meta.gold += g; run.loot += g; }
+    run.income = (run.income || 0) + DT * (0.9 + t / 45); if (run.income >= 1) { const g = Math.floor(run.income); run.income -= g; this.meta.gold += g; run.loot += g; }
+    run.mana = Math.min(run.maxMana, run.mana + run.manaRegen * DT);
     // king
     const k = run.king, kb = run.kb;
     k.hp = Math.min(k.maxHp, k.hp + (kb.regen || 0) * DT);
     if (k.shieldMax > 0) k.shield = Math.min(k.shieldMax, k.shield + (kb.shieldRegen || 1) * DT);
-    k.cd -= DT; if (k.cd <= 0) { const e = this.nearestEnemy(0, 0, 3.2); if (e) { k.cd = 1; this.shoot({ side: 'p', x: 0, z: 0, tx: e.x, tz: e.z, dmg: 7 * (1 + (kb.dmg || 0)), speed: 14, color: 0xffd34d }); } }
+    k.cd -= DT; if (k.cd <= 0) { const e = this.nearestEnemy(0, 0, 3.2); if (e) { k.cd = 0.7; this.shoot({ side: 'p', x: 0, z: 0, tx: e.x, tz: e.z, dmg: 9 * (1 + (kb.dmg || 0)), speed: 14, color: 0xffd34d }); } }
     // pieces
     for (const p of run.pieces.slice()) { if (p.dead) continue; this.tickPiece(p); }
     // enemies
@@ -215,12 +253,12 @@ export class Game {
   }
   spawn(s) {
     const def = this.data.enemies[s.id]; if (!def) return; const run = this.run; const a = s.ang + run.rng.range(-0.08, 0.08);
-    const e = { id: run.nextId++, defId: s.id, def, x: Math.cos(a) * SPAWN_DIST, z: Math.sin(a) * SPAWN_DIST, hp: def.hp, maxHp: def.hp, shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
+    const e = { id: run.nextId++, defId: s.id, def, x: Math.cos(a) * SPAWN_DIST, z: Math.sin(a) * SPAWN_DIST, hp: def.hp * (s.hpMul || 1), maxHp: def.hp * (s.hpMul || 1), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
     if (def.onSpawn) def.onSpawn(this, e); run.enemies.push(e);
   }
   frame() {
     const r = this.run;
-    return { t: r.t, king: { hp: r.king.hp, maxHp: r.king.maxHp, shield: r.king.shield }, enemies: r.enemies.map(e => ({ id: e.id, def: e.defId, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, face: e.face })), pieces: r.pieces.map(p => ({ uid: p.uid, hp: p.hp, maxHp: p.maxHp })), projs: r.projs.map(p => ({ x: p.x, z: p.z, color: p.color, kind: p.kind, side: p.side })) };
+    return { t: r.t, mana: r.mana, maxMana: r.maxMana, king: { hp: r.king.hp, maxHp: r.king.maxHp, shield: r.king.shield }, enemies: r.enemies.map(e => ({ id: e.id, def: e.defId, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, face: e.face })), pieces: r.pieces.map(p => ({ uid: p.uid, hp: p.hp, maxHp: p.maxHp })), projs: r.projs.map(p => ({ x: p.x, z: p.z, color: p.color, kind: p.kind, side: p.side })) };
   }
 
   tickPiece(p) {
@@ -231,12 +269,13 @@ export class Game {
   heroAct(p, def) {
     const A = def.attack; if (!A) return;
     p.cd -= DT; if (p.cd > 0) return;
-    if (A.type === 'heal') { const rate = this.stat(p, 'rate') || 1; p.cd = 1 / rate; const amt = this.stat(p, 'heal'); let any = false; for (const n of this.neighbors(p)) if (n.hp < n.maxHp) { this.healPiece(n, amt); any = true; this.emit({ type: 'heal', x: n.x, z: n.z }); } if (p.ring1 && this.run.king.hp < this.run.king.maxHp) { this.run.king.hp = Math.min(this.run.king.maxHp, this.run.king.hp + amt); any = true; this.emit({ type: 'heal', x: 0, z: 0 }); } if (p.hp < p.maxHp) { this.healPiece(p, amt * 0.5); any = true; } if (!any) p.cd = 0.2; return; }
+    if (A.type === 'heal') { const rate = this.stat(p, 'rate') || 1; const need = p.hp < p.maxHp || p.nbrs.some(n => n.p.hp < n.p.maxHp) || (p.ring1 && this.run.king.hp < this.run.king.maxHp); if (!need) { p.cd = 0.2; return; } p.cd = 1 / rate; if (!this.spendMana(p)) return; const amt = this.stat(p, 'heal'); let any = false; for (const n of this.neighbors(p)) if (n.hp < n.maxHp) { this.healPiece(n, amt); any = true; this.emit({ type: 'heal', x: n.x, z: n.z }); } if (p.ring1 && this.run.king.hp < this.run.king.maxHp) { this.run.king.hp = Math.min(this.run.king.maxHp, this.run.king.hp + amt); any = true; this.emit({ type: 'heal', x: 0, z: 0 }); } if (p.hp < p.maxHp) { this.healPiece(p, amt * 0.5); any = true; } if (!any) p.cd = 0.2; return; }
     const range = this.stat(p, 'range'), dmg = this.stat(p, 'dmg'); if (!range || !dmg) return;
     const arc = def.arc || 360; let tgt = null, bd = 1e9;
     for (const e of this.run.enemies) { if (e.dead) continue; if (A.ground && e.fly) continue; const d = Math.hypot(e.x - p.x, e.z - p.z) - e.radius; if (d > range) continue; if (!this.inArc(p, e.x, e.z, arc)) continue; const sc = A.target === 'king' ? Math.hypot(e.x, e.z) : d; if (sc < bd) { bd = sc; tgt = e; } }
     if (!tgt) return;
     p.cd = 1 / Math.max(0.05, this.stat(p, 'rate') || 1);
+    if (def.mana && !this.spendMana(p)) return; // fizzle: the cycle is wasted
     const st = A.status || null; const col = def.vis?.color ?? 0xffffff;
     const hit = (e, d) => { this.damageEnemy(e, d, p, { color: col }); if (st) this.applyStatus(e, st); };
     switch (A.type) {

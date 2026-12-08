@@ -1,5 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=c0c520c';
+import * as H from '../sim/hex.js?v=2649e76';
+import { RARITIES } from '../sim/sim.js?v=2649e76';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -11,9 +12,10 @@ const SIDE_TXT = { all: 'all neighbours', front: 'front neighbours', back: 'rear
 export class UI {
   constructor({ game, scene, canvas, root, ctrl }) {
     this.game = game; this.scene = scene; this.canvas = canvas; this.root = root; this.ctrl = ctrl;
-    this.held = null;       // {src:'bench',idx,rot} | {src:'board',uid,drag}
+    this.held = null;       // dragging: {src:'shop',idx,drag:true} | {src:'board',uid,drag:true}
+    this.shopSel = null;    // shop offer index whose info is open
     this.selected = null;   // uid
-    this.down = null; this.benchDown = null;
+    this.down = null; this.sd = null;
     this.cache = {}; this.sigs = {}; this.hlSig = '';
     this.phase = 'plan'; this.speed = 1;
     try { this.owned = new Set(JSON.parse(localStorage.getItem(OWNED_KEY) || '[]')); } catch { this.owned = new Set(); }
@@ -29,7 +31,10 @@ export class UI {
   name(id) { return this.pdef(id)?.name || id; }
   icon(id) { return this.pdef(id)?.icon || '❔'; }
   layoutOf(uid) { return this.meta.layout.find((l) => l.uid === uid); }
-  canEdit() { return this.phase !== 'slowing' && this.phase !== 'rewinding'; }
+  canEdit() { return this.phase === 'plan' && this.game.editable(); }
+  rarity(id) { return this.pdef(id)?.rarity ?? 0; }
+  rname(id) { return RARITIES[this.rarity(id)]; }
+  lockedToast() { this.toast('Locked during the fight. Build between rounds.', true); }
   recipesWith(id) { return this.game.data.recipes.filter((r) => r.a === id || r.b === id); }
 
   // ------------------------------------------------------------------ DOM
@@ -42,6 +47,7 @@ export class UI {
         <div class="chip" id="round">Round <b>1</b> · <span>10s</span></div>
         <div class="king"><div class="bar hp" title="King"><i class="hp"></i><i class="sh"></i><span>👑</span></div></div>
       </div>
+      <div class="row mana"><div class="mbar"><i></i><span id="mTxt">💠 0/0</span></div></div>
       <div class="row timer"><div class="tbar"><i></i><u></u></div><span id="tTxt">0.0 / 10s</span></div>
       <div class="row ctrls">
         <button class="btn primary" id="bStart">▶ Start</button>
@@ -59,7 +65,6 @@ export class UI {
     <div class="banner" id="banner"></div>
     <div class="dock">
       <div class="panel" id="panel" hidden></div>
-      <div class="bench" id="bench"></div>
       <div class="shop" id="shop"></div>
     </div>
     <div class="tip" id="tip" hidden></div>
@@ -69,7 +74,7 @@ export class UI {
       gold: q('#gold'), goldB: q('#gold b'), round: q('#round'), hp: q('.bar i.hp'), sh: q('.bar i.sh'), hpTxt: q('.bar span'),
       tbar: q('.tbar'), tFill: q('.tbar i'), tMark: q('.tbar u'), tTxt: q('#tTxt'), start: q('#bStart'), speed: q('#bSpeed'),
       book: q('#bBook'), menuB: q('#bMenu'), glass: q('#bGlass'), menu: q('#menu'), toasts: q('#toasts'), banner: q('#banner'),
-      panel: q('#panel'), bench: q('#bench'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'),
+      panel: q('#panel'), mana: q('.mbar i'), mTxt: q('#mTxt'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'),
     };
   }
 
@@ -86,24 +91,17 @@ export class UI {
     el.menuB.onclick = () => { el.menu.hidden = !el.menu.hidden; };
     el.menu.onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; el.menu.hidden = true; if (b.dataset.m === 'help') this.showHelp(); else this.confirmNew(); };
 
-    // shop
+    // shop: tap = info, drag onto the board (or the area around it) = buy
     el.shop.addEventListener('click', (e) => {
-      if (!this.canEdit()) return;
-      if (e.target.closest('.rerollslot')) { if (this.game.reroll()) { this.afterEdit(); } else this.toast('Need 5 gold to reroll', true); return; }
-      const s = e.target.closest('.shopslot'); if (s) this.buy(+s.dataset.i);
+      if (e.target.closest('.rerollslot')) { if (!this.canEdit()) return this.lockedToast(); if (this.game.reroll()) { this.shopSel = null; this.afterEdit(); } else this.toast('Need 5 gold to reroll', true); }
     });
-    // bench (pointer based so it can be dragged onto the board)
-    el.bench.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !this.canEdit()) return;
-      const s = e.target.closest('.benchslot'); if (!s || s.classList.contains('empty')) return;
-      const idx = +s.dataset.i;
-      this.benchDown = { idx, x: e.clientX, y: e.clientY, was: this.held?.src === 'bench' && this.held.idx === idx, moved: false };
-      this.setHeld({ src: 'bench', idx, rot: this.held?.rot || 0 });
+    el.shop.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const s = e.target.closest('.shopslot'); if (!s || s.classList.contains('sold')) return;
+      this.sd = { idx: +s.dataset.i, x: e.clientX, y: e.clientY, moved: false };
     });
-    // tooltips
-    const tipFor = (e) => { const s = e.target.closest('.shopslot,.benchslot'); if (!s || s.classList.contains('empty') || s.classList.contains('sold')) return null; return s; };
-    const tipShow = (e) => { const s = tipFor(e); if (!s) return this.hideTip(); this.showTip(s.dataset.id, e.clientX, e.clientY, s.classList.contains('shopslot')); };
-    for (const c of [el.shop, el.bench]) { c.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') tipShow(e); }); c.addEventListener('pointerleave', () => this.hideTip()); }
+    const tipShow = (e) => { const s = e.target.closest('.shopslot'); if (!s || s.classList.contains('sold') || this.held) return this.hideTip(); this.showTip(s.dataset.id, e.clientX, e.clientY, true); };
+    el.shop.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') tipShow(e); }); el.shop.addEventListener('pointerleave', () => this.hideTip());
     el.panel.addEventListener('click', (e) => this.panelClick(e));
 
     // canvas
@@ -116,7 +114,7 @@ export class UI {
     cv.addEventListener('wheel', (e) => { e.preventDefault(); this.scene.zoom?.(e.deltaY > 0 ? 1.08 : 1 / 1.08); }, { passive: false });
     window.addEventListener('pointermove', (e) => this.onMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
-    window.addEventListener('pointercancel', () => { this.down = null; this.benchDown = null; });
+    window.addEventListener('pointercancel', () => { this.down = null; this.sd = null; this.dragEnd(); });
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('resize', () => this.scene.resize?.());
   }
@@ -139,122 +137,112 @@ export class UI {
   onCanvasDown(e) {
     if (e.button !== 0) return;
     this.el.menu.hidden = true;
-    const uid = this.held ? null : this.scene.pieceAt(e.clientX, e.clientY);
+    const uid = this.scene.pieceAt(e.clientX, e.clientY);
     this.down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, uid, moved: false, camera: false };
   }
+
+  dragEnd() { if (this.held) { this.held = null; this.scene.setGhost?.(null, null, 0); this.hlSig = ''; } }
 
   onMove(e) {
     if (this.ptrs?.has(e.pointerId)) {
       this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pinch && this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y) || 1; this.scene.zoom?.(this.pinch.d / nd); this.pinch.d = nd; this.pinchT = performance.now(); return; }
     }
-    const d = this.down, bd = this.benchDown;
-    if (bd && !bd.moved && Math.hypot(e.clientX - bd.x, e.clientY - bd.y) > 10) bd.moved = true;
+    const d = this.down, sd = this.sd;
+    if (sd && !sd.moved && Math.hypot(e.clientX - sd.x, e.clientY - sd.y) > 9) {
+      sd.moved = true;
+      if (this.canEdit()) { this.held = { src: 'shop', idx: sd.idx, drag: true }; this.shopSel = sd.idx; this.hideTip(); this.refresh(true); }
+    }
     if (d) {
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7) {
         d.moved = true;
-        if (d.uid && !this.held && this.canEdit()) this.setHeld({ src: 'board', uid: d.uid, drag: true, rot: 0 });
-        else if (!this.held) d.camera = true;
+        if (d.uid && this.canEdit()) { this.held = { src: 'board', uid: d.uid, drag: true }; this.select(d.uid); }
+        else d.camera = true;
       }
       if (d.camera) { this.scene.cameraNudge?.(e.clientX - d.lx, e.clientY - d.ly); }
       d.lx = e.clientX; d.ly = e.clientY;
     }
-    // hover / ghost
-    if (e.target === this.canvas || d || bd) {
-      const over = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
-      this.hover = over ? this.scene.cellAt(e.clientX, e.clientY) : null;
-    } else this.hover = null;
+    this.pointer = { x: e.clientX, y: e.clientY };
+    const over = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
+    this.hover = over ? this.scene.cellAt(e.clientX, e.clientY) : null; this.overCanvas = over;
     if (e.pointerType === 'mouse' && e.target === this.canvas) this.hideTip();
   }
 
-  onUp(e) {
-    if (e.pointerType === 'touch' && (this.pinch || this.ptrs?.size > 0 || performance.now() - (this.pinchT || -1e9) < 300)) { this.down = null; this.benchDown = null; return; }
-    const bd = this.benchDown, d = this.down; this.benchDown = null; this.down = null;
-    const overCanvas = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
-    if (bd) {
-      if (!bd.moved) { if (bd.was) this.setHeld(null); }
-      else if (overCanvas) this.dropAt(e);
-      return;
-    }
-    if (!d || !overCanvas) return;
-    if (this.held) {
-      if (this.held.src === 'board' && this.held.drag) this.dropAt(e);
-      else if (!d.moved) this.dropAt(e);
-      return;
-    }
-    if (!d.moved) {
-      const uid = this.scene.pieceAt(e.clientX, e.clientY);
-      if (uid) this.select(uid);
-      else {
-        const c = this.scene.cellAt(e.clientX, e.clientY); const l = c && this.game.inLayout(c.q, c.r);
-        this.select(l ? l.uid : null);
-      }
-    }
+  /** Where a dropped shop item lands: the free hex under the pointer, else the free hex nearest the pointer's ground point. */
+  dropCell(e) {
+    const c = this.scene.cellAt(e.clientX, e.clientY);
+    if (c && this.game.cellFree(c.q, c.r)) return { q: c.q, r: c.r };
+    const gp = this.scene.groundPoint?.(e.clientX, e.clientY);
+    return this.game.autoCell(gp?.x ?? 0, gp?.z ?? 0);
   }
 
-  dropAt(e) {
-    const h = this.held; if (!h || !this.canEdit()) return;
-    const c = this.scene.cellAt(e.clientX, e.clientY);
-    if (!c) { if (h.drag) this.setHeld(null); return; }
-    const g = this.game;
-    if (h.src === 'bench') {
-      if (!g.cellFree(c.q, c.r)) { this.toast('That cell is taken', true); return; }
-      const res = g.place(h.idx, c.q, c.r, h.rot || 0);
-      this.setHeld(null);
-      if (res && res[0]) this.select(res[0].uid);
-      this.afterEdit();
-    } else {
-      const l = this.layoutOf(h.uid); this.setHeld(null);
-      if (!l || (l.q === c.q && l.r === c.r)) { if (l) this.select(l.uid); return; }
-      const res = g.move(h.uid, c.q, c.r);
-      if (res && res[0]) this.select(this.layoutOf(h.uid) ? h.uid : res[0].uid);
-      this.afterEdit();
+  onUp(e) {
+    if (e.pointerType === 'touch' && (this.pinch || this.ptrs?.size > 0 || performance.now() - (this.pinchT || -1e9) < 300)) { this.down = null; this.sd = null; this.dragEnd(); return; }
+    const sd = this.sd, d = this.down, held = this.held; this.sd = null; this.down = null;
+    const overCanvas = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
+    if (sd) {
+      if (!sd.moved) { this.shopSel = this.shopSel === sd.idx ? null : sd.idx; this.select(null, true); this.refresh(true); return; }
+      this.dragEnd();
+      if (held && overCanvas) { const c = this.dropCell(e); this.buyAt(sd.idx, c); } else this.refresh(true);
+      return;
+    }
+    if (held?.src === 'board') {
+      this.dragEnd();
+      const c = overCanvas ? this.scene.cellAt(e.clientX, e.clientY) : null; const l = this.layoutOf(held.uid);
+      if (c && l && !(l.q === c.q && l.r === c.r) && this.canEdit()) { this.game.move(held.uid, c.q, c.r); this.afterEdit(); }
+      this.refresh(true); return;
+    }
+    if (!d || !overCanvas) return;
+    if (!d.moved) {
+      const uid = this.scene.pieceAt(e.clientX, e.clientY);
+      this.shopSel = null;
+      if (uid) this.select(uid);
+      else { const c = this.scene.cellAt(e.clientX, e.clientY); const l = c && this.game.inLayout(c.q, c.r); this.select(l ? l.uid : null); }
     }
   }
 
   // ------------------------------------------------------------------ actions
-  buy(i) {
-    if (!this.canEdit()) return;
-    const id = this.meta.shop[i]; if (!id) return;
-    if (this.meta.gold < this.game.priceOf(id)) { this.toast('Not enough gold', true); return; }
-    if (this.meta.bench.length >= 10) { this.toast('Bench is full (10)', true); return; }
-    if (this.game.buy(i)) { this.afterEdit(); }
+  buyAt(idx, cell) {
+    if (!this.canEdit()) return this.lockedToast();
+    const l = cell ? this.game.buy(idx, cell.q, cell.r) : this.game.buy(idx);
+    if (!l) { this.toast(this.game.err || 'Cannot buy', true); this.refresh(true); return; }
+    this.shopSel = null; this.select(l.uid, true); this.afterEdit();
+  }
+  buy(i) { // keyboard 1-6: buy next to the king
+    if (!this.game.meta.shop[i]) return;
+    this.buyAt(i, null);
   }
   rotateCurrent() {
-    if (!this.canEdit()) return;
-    if (this.held) { if (this.held.src === 'bench') this.held.rot = ((this.held.rot || 0) + 1) % 6; else if (this.held.uid) this.game.rotate(this.held.uid); this.afterEdit(true); }
-    else if (this.selected) { this.game.rotate(this.selected); this.afterEdit(); }
+    if (!this.selected) return;
+    if (!this.canEdit()) return this.lockedToast();
+    this.game.rotate(this.selected); this.afterEdit();
   }
   upgradeSel() {
-    if (!this.selected || !this.canEdit()) return;
+    if (!this.selected) return;
+    if (!this.canEdit()) return this.lockedToast();
     const l = this.layoutOf(this.selected); if (!l) return;
     if (l.lvl >= 3) return this.toast('Already max level', true);
     if (!this.game.upgrade(this.selected)) return this.toast('Not enough gold', true);
     this.afterEdit();
   }
   sellSel() {
-    if (!this.selected || !this.canEdit()) return;
+    if (!this.selected) return;
+    if (!this.canEdit()) return this.lockedToast();
     const l = this.layoutOf(this.selected); if (!l) return;
     const v = this.game.sellValue(l); this.game.sell(this.selected); this.select(null); this.toast(`Sold for ${v} gold`); this.afterEdit();
   }
   panelClick(e) {
-    const b = e.target.closest('[data-a]'); if (!b || b.disabled || !this.canEdit()) return;
+    const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
     const a = b.dataset.a;
-    if (a === 'rot') this.rotateCurrent();
+    if (a === 'close') { this.select(null, true); this.shopSel = null; this.refresh(true); }
+    else if (a === 'buy') { if (this.shopSel != null) this.buyAt(this.shopSel, null); }
+    else if (a === 'rot') this.rotateCurrent();
     else if (a === 'up') this.upgradeSel();
     else if (a === 'sell') this.sellSel();
-    else if (a === 'close') { this.select(null); this.setHeld(null); }
-    else if (a === 'sellbench' && this.held?.src === 'bench') { const b0 = this.meta.bench[this.held.idx]; const v = b0 ? Math.floor(b0.inv * 0.7) : 0; this.game.benchToBoardOrSell(this.held.idx); this.setHeld(null); this.toast(`Sold for ${v} gold`); this.afterEdit(); }
   }
   afterEdit() { this.ctrl.save(); this.refresh(true); }
-  setHeld(h) {
-    this.held = h; this.hlSig = ''; this.hideTip();
-    if (!h) { this.scene.setGhost?.(null, null, 0); this.scene.setHighlights?.([]); }
-    if (h) this.select(null, true);
-    this.refresh(true);
-  }
-  select(uid, silent) { this.selected = uid; this.scene.setSelected?.(uid); if (!silent) this.refresh(true); }
-  cancelAll() { this.held = null; this.select(null, true); this.scene.setGhost?.(null, null, 0); this.scene.setHighlights?.([]); this.refresh(true); }
+  select(uid, silent) { this.selected = uid; if (uid != null) this.shopSel = null; this.scene.setSelected?.(uid); if (!silent) this.refresh(true); }
+  cancelAll() { this.dragEnd(); this.shopSel = null; this.select(null, true); this.scene.setGhost?.(null, null, 0); this.scene.setHighlights?.([]); this.refresh(true); }
 
   // ------------------------------------------------------------------ per-frame update
   /** st = { phase, speed, view } */
@@ -272,6 +260,10 @@ export class UI {
     this.setStyle('hp', el.hp, 'width', hpPct + '%');
     this.setStyle('sh', el.sh, 'width', Math.min(100, (k.shield / shMax) * 100) + '%');
     this.setText('hpTxt', el.hpTxt, `👑 ${Math.ceil(k.hp)}/${k.maxHp}${k.shield > 0.5 ? ' 🛡' + Math.ceil(k.shield) : ''}`);
+    // mana
+    const mx = v.maxMana ?? g.run.maxMana, mn = v.mana ?? g.run.mana;
+    this.setStyle('mana', el.mana, 'width', Math.max(0, Math.min(100, (mn / mx) * 100)) + '%');
+    this.setText('mTxt', el.mTxt, `💠 ${Math.floor(mn)}/${Math.floor(mx)}  (+${g.run.manaRegen.toFixed(1)}/s)`);
     // timer
     const scale = Math.max(target * 1.25, 12); const t = v.t;
     this.setStyle('tFill', el.tFill, 'width', Math.min(100, (t / scale) * 100) + '%');
@@ -288,6 +280,7 @@ export class UI {
     this.setStyle('ring', el.glass, 'cssText', `--p:${prog.toFixed(3)}`);
     el.glass.classList.toggle('ready', ready); el.glass.disabled = !ready;
     // shop affordability
+    const locked = !this.canEdit(); el.shop.classList.toggle('locked', locked);
     for (const s of el.shop.querySelectorAll('.shopslot')) s.classList.toggle('poor', !s.classList.contains('sold') && m.gold < this.game.priceOf(s.dataset.id));
     const rr = el.shop.querySelector('.rerollslot'); if (rr) rr.classList.toggle('poor', m.gold < 5);
     this.refresh(false);
@@ -297,11 +290,11 @@ export class UI {
     this.updatePanelDynamic();
   }
 
-  // ------------------------------------------------------------------ shop / bench / panel
+  // ------------------------------------------------------------------ shop / panel
   refresh(force) {
-    const m = this.meta, h = this.held;
-    const sig = m.shop.join(',') + '|' + m.bench.map((b) => b.id).join(',') + '|' + (h ? (h.src === 'bench' ? 'b' + h.idx : 'u' + h.uid) : '') + '|' + (m.rolls) + '|' + m.round;
-    if (force || this.sigs.sb !== sig) { this.sigs.sb = sig; this.renderShop(); this.renderBench(); }
+    const m = this.meta;
+    const sig = m.shop.join(',') + '|' + m.rolls + '|' + m.round + '|' + this.shopSel + '|' + (this.held?.idx ?? '');
+    if (force || this.sigs.sb !== sig) { this.sigs.sb = sig; this.renderShop(); }
     this.renderPanel();
   }
   renderShop() {
@@ -309,82 +302,94 @@ export class UI {
     let html = m.shop.map((id, i) => {
       if (!id) return `<div class="slot shopslot sold" data-i="${i}"><span class="ic">·</span></div>`;
       const d = this.pdef(id); if (!d) return '';
-      return `<button class="slot shopslot tier-${d.tier || 1}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span></button>`;
+      const sel = this.shopSel === i ? ' held' : '';
+      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span></button>`;
     }).join('');
     html = `<button class="slot rerollslot" title="Reroll shop (5 gold)"><span class="ic">🎲</span><span>🪙5</span></button>` + html;
     this.el.shop.innerHTML = html;
     this.cache.gold = null;
   }
-  renderBench() {
-    const m = this.meta; let html = '';
-    for (let i = 0; i < 10; i++) {
-      const b = m.bench[i];
-      if (!b) { html += `<div class="slot benchslot empty" data-i="${i}"></div>`; continue; }
-      const held = this.held?.src === 'bench' && this.held.idx === i;
-      html += `<div class="slot benchslot tier-${this.pdef(b.id)?.tier || 1}${held ? ' held' : ''}" data-i="${i}" data-id="${b.id}">${this.icon(b.id)}</div>`;
-    }
-    this.el.bench.innerHTML = html;
-  }
   buffSig(p) { return p ? JSON.stringify(p.buffs) : ''; }
+  rarBadge(id) { return `<span class="rar r${this.rarity(id)}">${this.rname(id)}</span>`; }
+  manaLines(id, p) {
+    const d = this.pdef(id), out = [];
+    if (d.mana != null && d.mana > 0) { const c = p ? this.game.manaCost(p) : d.mana; out.push(`💠 Costs <b>${fmt(c)}</b> mana per ${d.attack?.type === 'heal' ? 'heal' : 'activation'}${p && c < d.mana - 0.01 ? ` <span class="buff">(base ${d.mana})</span>` : ''}. Fizzles if the pool is empty.`); }
+    else if (d.mana === 0) out.push('💠 Free: uses no mana.');
+    const pool = d.pool ?? (2 + (d.tier || 1)); out.push(`💠 Adds <b>+${fmt(pool)}</b> to the pool${d.manaRegen ? ` and <b>+${fmt(d.manaRegen)}</b>/s regen` : ''}.`);
+    const mc = d.adj?.stats?.manaCost; if (mc) out.push(`💠 Neighbours spend <b>${Math.round(-mc * 100)}%</b> less mana.`);
+    return `<div class="note mana">${out.join('<br>')}</div>`;
+  }
+  statsHtml(d, lvl = 1, buffs = {}) {
+    return Object.keys(d.stats || {}).map((key) => {
+      const base = d.stats[key]; const lv = (key === 'hp' || key === 'dmg' || key === 'heal') ? 1 + 0.5 * (lvl - 1) : 1; const buff = buffs[key] || 0;
+      return `<div>${LABEL[key] || key}: <b>${fmt(base * lv * (1 + buff))}</b>${buff ? ` <span class="buff">${buff > 0 ? '+' : ''}${Math.round(buff * 100)}%</span>` : ''}</div>`;
+    }).join('');
+  }
   renderPanel() {
     const g = this.game, el = this.el.panel;
-    // drop selection of vanished pieces
     if (this.selected && !this.layoutOf(this.selected)) { this.selected = null; this.scene.setSelected?.(null); }
     let sig = '', mode = '';
-    if (this.held?.src === 'bench') { const b = this.meta.bench[this.held.idx]; if (!b) { this.held = null; } else { mode = 'bench'; sig = 'B' + b.id + this.held.idx + ':' + (this.held.rot || 0); } }
-    if (!mode && this.held?.src === 'board') { const l = this.layoutOf(this.held.uid); if (l) { mode = 'none'; } }
-    if (!mode && this.selected) { const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected); if (l) { mode = 'sel'; sig = 'S' + l.uid + l.id + l.lvl + l.rot + this.buffSig(p) + (p ? 1 : 0); } }
-    if (!mode || mode === 'none') { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } this.sigs.panel = ''; return; }
+    const locked = !this.canEdit();
+    if (this.shopSel != null) { const id = this.meta.shop[this.shopSel]; if (!id) this.shopSel = null; else { mode = 'shop'; sig = 'H' + this.shopSel + id + (locked ? 1 : 0) + (this.meta.gold >= g.priceOf(id) ? 1 : 0); } }
+    if (!mode && this.selected) { const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected); if (l) { mode = 'sel'; sig = 'S' + l.uid + l.id + l.lvl + l.rot + this.buffSig(p) + (p ? 1 : 0) + (locked ? 1 : 0) + g.planCombos().map((c) => c.a + '>' + c.b).join(); } }
+    if (!mode) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } this.sigs.panel = ''; return; }
     if (this.sigs.panel === sig && !el.hidden) return;
     this.sigs.panel = sig; el.hidden = false;
-    if (mode === 'bench') {
-      const b = this.meta.bench[this.held.idx], d = this.pdef(b.id);
-      el.innerHTML = `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)}</div><div class="sub">Tier ${d.tier || 1} · ${esc(d.kind || '')} · holding</div></div></div><div class="desc">${esc(d.desc || '')}</div>${this.mergeLines(b.id)}<div class="note hint">Tap a hex to place · R rotates (${(this.held.rot || 0) * 60}°) · Esc cancels</div><div class="acts"><button class="btn" data-a="rot">⟳ Rotate</button><button class="btn" data-a="sellbench">💰 Sell +${Math.floor(b.inv * 0.7)}</button></div>`;
+    if (mode === 'shop') {
+      const id = this.meta.shop[this.shopSel], d = this.pdef(id), price = g.priceOf(id);
+      el.innerHTML = `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${this.rarBadge(id)}</div><div class="sub">${esc(d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''}</div></div></div><div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.manaLines(id)}${this.mergeLines(id)}<div class="note hint">Drag it onto a hex (or just beside the board) to buy and place it.</div><div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>Buy · 🪙${price}</button></div>`;
       return;
     }
     const l = this.layoutOf(this.selected), d = this.pdef(l.id), p = g.run.pieces.find((x) => x.uid === l.uid);
-    const stats = Object.keys(d.stats || {}).map((key) => {
-      const base = d.stats[key]; const lv = (key === 'hp' || key === 'dmg' || key === 'heal') ? 1 + 0.5 * (l.lvl - 1) : 1; const buff = p?.buffs?.[key] || 0;
-      const val = base * lv * (1 + buff);
-      return `<div>${LABEL[key] || key}: <b>${fmt(val)}</b>${buff ? ` <span class="buff">+${Math.round(buff * 100)}%</span>` : ''}</div>`;
-    }).join('');
-    const adj = d.adj ? `<div class="note">Buffs ${SIDE_TXT[d.adj.to || 'all']}: ${Object.entries(d.adj.stats || {}).map(([k, v]) => `${LABEL[k] || k} +${Math.round(v * 100 * (1 + 0.35 * (l.lvl - 1)))}%`).join(', ')}${d.adj.kinds ? ' (' + d.adj.kinds.join('/') + ')' : ''}</div>` : '';
     const kb = d.kingBuff ? `<div class="note">${p?.ring1 ? '✔ Touching the king: ' : 'King aura (place next to king): '}${Object.entries(d.kingBuff).map(([k, v]) => `${k} ${fmt(v * (1 + 0.35 * (l.lvl - 1)))}`).join(', ')}</div>` : '';
     const arc = d.arc && d.arc < 360 ? `<div class="sub">Attack arc ${d.arc}° · facing ${l.rot * 60}°</div>` : '';
     const stars = 'Lv ' + l.lvl + (l.lvl >= 3 ? ' MAX' : '');
-    const upC = this.game.upgradeCost(l);
-    el.innerHTML = `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} <span style="color:var(--gold)">${stars}</span></div><div class="sub">Tier ${d.tier || 1} · ${esc(d.kind || '')} · <span id="php"></span></div></div></div><div class="desc">${esc(d.desc || '')}</div><div class="stats">${stats}</div>${arc}${adj}${kb}${this.mergeLines(l.id)}<div class="acts"><button class="btn" data-a="rot">⟳ Rotate</button><button class="btn" data-a="up" id="pUp">${l.lvl >= 3 ? 'MAX' : '⬆ ' + upC + '🪙'}</button><button class="btn" data-a="sell">💰 +${this.game.sellValue(l)}</button></div>`;
+    const upC = g.upgradeCost(l);
+    const pc = g.planCombos().find((c) => c.a === l.uid || c.b === l.uid);
+    const fuse = pc ? `<div class="note fuse">✨ After this fight: ${this.icon(this.layoutOf(pc.a === l.uid ? pc.b : pc.a)?.id)} + ${this.icon(l.id)} fuse into <b>${esc(this.name(pc.out))}</b> ${this.rarBadge(pc.out)}</div>` : '';
+    el.innerHTML = `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} <span style="color:var(--gold)">${stars}</span> ${this.rarBadge(l.id)}</div><div class="sub">${esc(d.kind || '')} · <span id="php"></span></div></div></div><div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${kb}${this.manaLines(l.id, p)}${fuse}${pc ? '' : this.mergeLines(l.id)}${locked ? '<div class="note hint">🔒 Locked during the fight.</div>' : ''}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button><button class="btn" data-a="up" id="pUp" ${locked ? 'disabled' : ''}>${l.lvl >= 3 ? 'MAX' : '⬆ ' + upC + '🪙'}</button><button class="btn" data-a="sell" ${locked ? 'disabled' : ''}>💰 +${g.sellValue(l)}</button></div>`;
+  }
+  adjLine(d, lvl) {
+    if (!d.adj) return '';
+    const parts = Object.entries(d.adj.stats || {}).filter(([k]) => k !== 'manaCost').map(([k, v]) => `${LABEL[k] || k} ${v > 0 ? '+' : ''}${Math.round(v * 100 * (1 + 0.35 * (lvl - 1)))}%`);
+    if (!parts.length) return '';
+    return `<div class="note">Buffs ${SIDE_TXT[d.adj.to || 'all']}: ${parts.join(', ')}${d.adj.kinds ? ' (' + d.adj.kinds.join('/') + ')' : ''}</div>`;
   }
   updatePanelDynamic() {
     if (this.el.panel.hidden || !this.selected) return;
     const l = this.layoutOf(this.selected); if (!l) return;
     const hpEl = this.el.panel.querySelector('#php'); const p = this.game.run.pieces.find((x) => x.uid === l.uid);
     if (hpEl) { const t = p ? `HP ${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}` : 'destroyed this run'; if (hpEl.textContent !== t) hpEl.textContent = t; }
-    const up = this.el.panel.querySelector('#pUp'); if (up) up.disabled = l.lvl >= 3 || this.meta.gold < this.game.upgradeCost(l);
+    const up = this.el.panel.querySelector('#pUp'); if (up && this.canEdit()) up.disabled = l.lvl >= 3 || this.meta.gold < this.game.upgradeCost(l);
   }
   mergeLines(id) {
     const rs = this.recipesWith(id); if (!rs.length) return '';
     const lines = rs.slice(0, 4).map((r) => { const o = r.a === id ? r.b : r.a; return `${this.icon(id)}+${this.icon(o)} ${esc(this.name(o))} → ${this.icon(r.out)} ${esc(this.name(r.out))}`; });
-    return `<div class="sub mg">Merges: ${lines.join(' · ')}${rs.length > 4 ? ` · +${rs.length - 4} more` : ''}</div>`;
+    return `<div class="sub mg">Fuses after a fight when adjacent: ${lines.join(' · ')}${rs.length > 4 ? ` · +${rs.length - 4} more` : ''}</div>`;
   }
 
-  // ------------------------------------------------------------------ ghost + merge hints (per frame while holding)
+  // ------------------------------------------------------------------ ghost + highlights (every frame)
   updateHints() {
     const h = this.held, sc = this.scene, g = this.game;
-    if (!h) return;
-    let id, rot = h.rot || 0;
-    if (h.src === 'bench') id = this.meta.bench[h.idx]?.id; else { const l = this.layoutOf(h.uid); id = l?.id; rot = l?.rot || 0; }
-    if (!id) return;
-    const cell = this.hover && H.inBoard(this.hover.q, this.hover.r) && !(this.hover.q === 0 && this.hover.r === 0) ? this.hover : null;
-    sc.setGhost?.(id, cell, rot); sc.setHover?.(cell);
-    const hl = [];
-    const ownUid = h.src === 'board' ? h.uid : -1;
-    const seen = new Set();
-    for (const l of this.meta.layout) {
-      if (l.uid === ownUid || !g.recipeFor(id, l.id)) continue;
-      for (const [dq, dr] of H.DIRS) { const q = l.q + dq, r = l.r + dr; if (g.cellFree(q, r) && !seen.has(H.key(q, r))) { seen.add(H.key(q, r)); hl.push({ q, r, color: 0x59c4ff }); } }
+    const hl = []; const seen = new Set();
+    const mark = (q, r, color) => { const k = H.key(q, r); if (!seen.has(k)) { seen.add(k); hl.push({ q, r, color }); } };
+    // pairs that will fuse after the fight (gold)
+    for (const c of g.planCombos()) for (const u of [c.a, c.b]) { const l = this.layoutOf(u); if (l) mark(l.q, l.r, 0xffd34d); }
+    if (h) {
+      let id, rot = 0, ownUid = -1;
+      if (h.src === 'shop') { id = this.meta.shop[h.idx]; } else { const l = this.layoutOf(h.uid); id = l?.id; rot = l?.rot || 0; ownUid = h.uid; }
+      if (id) {
+        let cell = this.hover && H.inBoard(this.hover.q, this.hover.r) && !(this.hover.q === 0 && this.hover.r === 0) ? this.hover : null;
+        if (!cell && this.overCanvas && this.pointer && h.src === 'shop') { const gp = sc.groundPoint?.(this.pointer.x, this.pointer.y); cell = g.autoCell(gp?.x ?? 0, gp?.z ?? 0); }
+        if (h.src === 'shop' && cell) rot = g.outwardRot(cell.q, cell.r);
+        sc.setGhost?.(id, cell, rot); sc.setHover?.(cell);
+        for (const l of this.meta.layout) {
+          if (l.uid === ownUid || !g.recipeFor(id, l.id)) continue;
+          for (const [dq, dr] of H.DIRS) { const q = l.q + dq, r = l.r + dr; if (g.cellFree(q, r)) mark(q, r, 0x59c4ff); }
+        }
+        if (cell) for (const [dq, dr] of H.DIRS) { const n = g.inLayout(cell.q + dq, cell.r + dr); if (n && n.uid !== ownUid && g.recipeFor(id, n.id)) { seen.delete(H.key(n.q, n.r)); const i = hl.findIndex((x) => x.q === n.q && x.r === n.r); if (i >= 0) hl.splice(i, 1); mark(n.q, n.r, 0x66ff99); } }
+      }
     }
-    if (cell) for (const [dq, dr] of H.DIRS) { const n = g.inLayout(cell.q + dq, cell.r + dr); if (n && n.uid !== ownUid && g.recipeFor(id, n.id)) hl.push({ q: n.q, r: n.r, color: 0xffd34d }); }
     const sig = hl.map((x) => x.q + ',' + x.r + x.color).join(';');
     if (sig !== this.hlSig) { this.hlSig = sig; sc.setHighlights?.(hl); }
   }
@@ -392,13 +397,12 @@ export class UI {
   // ------------------------------------------------------------------ tooltip
   showTip(id, x, y, shop) {
     const d = this.pdef(id); if (!d) return;
-    const rs = this.recipesWith(id).slice(0, 5).map((r) => { const o = r.a === id ? r.b : r.a; return `${this.icon(id)}+${this.icon(o)} → ${this.icon(r.out)} ${esc(this.name(r.out))}`; }).join('<br>');
     const t = this.el.tip;
-    t.innerHTML = `<h4>${d.icon} ${esc(d.name)}</h4><div class="dim">Tier ${d.tier || 1} · ${esc(d.kind || '')}${shop ? ' · 🪙' + this.game.priceOf(id) : ''}</div><div>${esc(d.desc || '')}</div>${rs ? `<div class="rc">${rs}</div>` : ''}`;
+    t.innerHTML = `<h4>${d.icon} ${esc(d.name)} ${this.rarBadge(id)}</h4><div class="dim">${esc(d.kind || '')}${shop ? ' · 🪙' + this.game.priceOf(id) : ''}</div><div>${esc(d.desc || '')}</div>`;
     t.hidden = false;
-    const w = t.offsetWidth, h = t.offsetHeight;
+    const w = t.offsetWidth, hh = t.offsetHeight;
     t.style.left = Math.max(6, Math.min(innerWidth - w - 6, x - w / 2)) + 'px';
-    t.style.top = Math.max(6, y - h - 18) + 'px';
+    t.style.top = Math.max(6, y - hh - 18) + 'px';
   }
   hideTip() { this.el.tip.hidden = true; }
 
@@ -416,12 +420,12 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li>Buy heroes and items from the shop, place them on the hexes around your <b>👑 King</b>. Place pieces <b>next to each other</b> to merge them into stronger ones (see 📖).</li><li>Press <b>Start</b> (Space) and survive until the <b>gold marker</b> on the timer. Then the <b>⏳ hourglass</b> (H) charges: press it to rewind time and start the next, longer round, keeping your gold and board.</li><li>If the king falls, time rewinds anyway: spend your gold and try again. Click a piece to rotate (R), upgrade (U) or sell it. Survive 120 seconds to win.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Tap</b> a shop item for info; <b>drag</b> it onto a hex (or beside the board) to buy and place it. Tap a piece to rotate, upgrade or sell it. You can only build <i>before</i> a fight.</li><li>Press <b>Start</b> and survive until the <b>gold marker</b>. Then the <b>⏳ hourglass</b> charges: press it to rewind time, keeping gold and board. Pieces standing next to a recipe partner (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b> into a higher rarity.</li><li>Every piece adds to one shared <b>💠 mana pool</b>; spellcasters spend it and fizzle when it is empty. <b>If the king falls, everything starts over.</b> Survive 120 seconds to win.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }
   confirmNew() {
-    const m = this.modal(`<h2>New game?</h2><p>This erases your board, bench, gold and round.</p><div class="acts"><button class="btn" data-no>Cancel</button><button class="btn danger" data-yes>Erase and restart</button></div>`);
+    const m = this.modal(`<h2>New game?</h2><p>This erases your board, gold and round.</p><div class="acts"><button class="btn" data-no>Cancel</button><button class="btn danger" data-yes>Erase and restart</button></div>`);
     m.querySelector('[data-no]').onclick = () => m.remove();
     m.querySelector('[data-yes]').onclick = () => { m.remove(); this.ctrl.newGame(); };
   }
@@ -434,20 +438,20 @@ export class UI {
   // ------------------------------------------------------------------ owned + recipe book
   trackOwned() {
     let ch = false; const add = (id) => { if (id && !this.owned.has(id)) { this.owned.add(id); ch = true; } };
-    for (const l of this.meta.layout) add(l.id); for (const b of this.meta.bench) add(b.id);
+    for (const l of this.meta.layout) add(l.id); for (const id of this.meta.shop) add(id);
     if (ch) try { localStorage.setItem(OWNED_KEY, JSON.stringify([...this.owned])); } catch { /* ignore */ }
   }
   showBook(filter = '') {
     const g = this.game; const groups = new Map();
     for (const r of g.data.recipes) { if (!groups.has(r.out)) groups.set(r.out, []); groups.get(r.out).push(r); }
-    const outs = [...groups.keys()].sort((a, b) => (this.pdef(a)?.tier || 0) - (this.pdef(b)?.tier || 0) || this.name(a).localeCompare(this.name(b)));
+    const outs = [...groups.keys()].sort((a, b) => (this.pdef(a)?.rarity || 0) - (this.pdef(b)?.rarity || 0) || this.name(a).localeCompare(this.name(b)));
     const f = filter.trim().toLowerCase();
     const have = (id) => this.owned.has(id);
     const ing = (id) => `<span class="ing${have(id) ? '' : ' no'}">${this.icon(id)} ${esc(this.name(id))}</span>`;
     const body = outs.filter((o) => !f || this.name(o).toLowerCase().includes(f) || groups.get(o).some((r) => this.name(r.a).toLowerCase().includes(f) || this.name(r.b).toLowerCase().includes(f))).map((o) => {
       const d = this.pdef(o) || {}; const rs = groups.get(o);
       const known = have(o) || rs.some((r) => have(r.a) && have(r.b));
-      return `<div class="rg${known ? '' : ' lock'}"><div class="h"><span class="big">${known ? d.icon || '❔' : '❔'}</span><div><b>${esc(d.name || o)}</b> <span class="dim">T${d.tier || '?'}</span></div></div><div class="d">${known ? esc(d.desc || '') : 'Own both ingredients to learn more.'}</div>${rs.map((r) => `<div class="rp">${ing(r.a)} + ${ing(r.b)} → ${this.icon(o)}</div>`).join('')}</div>`;
+      return `<div class="rg${known ? '' : ' lock'}"><div class="h"><span class="big">${known ? d.icon || '❔' : '❔'}</span><div><b>${esc(d.name || o)}</b> ${this.rarBadge(o)}</div></div><div class="d">${known ? esc(d.desc || '') : 'Own both ingredients to learn more.'}</div>${rs.map((r) => `<div class="rp">${ing(r.a)} + ${ing(r.b)} → ${this.icon(o)}</div>`).join('')}</div>`;
     }).join('');
     const existing = this.el.modals.querySelector('.bookmodal');
     const html = `<h2>📖 Recipes (${outs.length})</h2><div class="book"><input placeholder="Filter by name…" value="${esc(filter)}" />${body || '<p>Nothing matches.</p>'}</div><div class="acts"><button class="btn" data-x>Close</button></div>`;

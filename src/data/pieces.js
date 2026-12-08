@@ -42,6 +42,7 @@ function strike({ every = 3, forks = 0, color = 0xfff27a, mul = 1 }) {
     const m = p.mem; m.cd = (m.cd ?? 1) - dt; if (m.cd > 0) return;
     const t = g.nearestEnemy(p.x, p.z, g.stat(p, 'range')); if (!t) { m.cd = 0.15; return; }
     m.cd = rate(p, every);
+    if (!p.def.attack && !g.spendMana(p)) return;
     const d = g.stat(p, 'dmg') * mul, seen = new Set([t]);
     g.emit({ type: 'zap', x: t.x, z: t.z, color }); g.damageEnemy(t, d, p, { color, pierceArmor: true });
     let cur = t;
@@ -226,8 +227,52 @@ t('powder_master', 'Powder Master', '💥', 4, 'hero', '50-damage bombs (radius 
   { stats: { hp: 100, dmg: 50, range: 6.5, rate: 1.0 }, attack: { type: 'lob', splash: 2.4, speed: 9 }, act: mines({ mul: 1.0, trigger: 1.0, boom: 1.8, every: 0.5, charges: 4, recharge: 3, color: 0xff6622 }), tags: ['ranged', 'explosive', 'trap'] });
 t('storm_pit', 'Storm Pit', '🌪️', 4, 'aura', 'A vortex (radius 2.6): 10 damage and 60% slow every 0.5 s, plus a 45-damage bolt on the nearest foe within 6 every 1.8 s (forks twice).', V('cylinder', 0x334466, 0xfff27a, 0.5, 0.7),
   { stats: { hp: 90, dmg: 10, range: 2.6 }, act: merge(aura({ every: 0.5, dmg: true, status: { slow: 0.6, dur: 1 }, color: 0x99aaff }),
-      (g, p, dt) => { const m = p.mem; m.sc = (m.sc ?? 1) - dt; if (m.sc > 0) return; const tg = g.nearestEnemy(p.x, p.z, 6 * rng(p)); if (!tg) { m.sc = 0.15; return; } m.sc = rate(p, 1.8); g.emit({ type: 'zap', x: tg.x, z: tg.z, color: 0xfff27a }); g.damageEnemy(tg, 45 * (1 + 0.5 * (p.lvl - 1)) * (1 + (p.buffs.dmg || 0)), p, { color: 0xfff27a, pierceArmor: true }); let cur = tg; const seen = new Set([tg]); for (let i = 0; i < 2; i++) { let nx = null, nd = 3; for (const e of g.run.enemies) { if (e.dead || seen.has(e)) continue; const dd = Math.hypot(e.x - cur.x, e.z - cur.z); if (dd < nd) { nd = dd; nx = e; } } if (!nx) break; seen.add(nx); cur = nx; g.emit({ type: 'zap', x: nx.x, z: nx.z, color: 0xfff27a }); g.damageEnemy(nx, 27 * (1 + 0.5 * (p.lvl - 1)), p, { color: 0xfff27a, pierceArmor: true }); } }), tags: ['aura', 'lightning', 'frost'] });
+      (g, p, dt) => { const m = p.mem; m.sc = (m.sc ?? 1) - dt; if (m.sc > 0) return; const tg = g.nearestEnemy(p.x, p.z, 6 * rng(p)); if (!tg) { m.sc = 0.15; return; } m.sc = rate(p, 1.8); if (!g.spendMana(p)) return; g.emit({ type: 'zap', x: tg.x, z: tg.z, color: 0xfff27a }); g.damageEnemy(tg, 45 * (1 + 0.5 * (p.lvl - 1)) * (1 + (p.buffs.dmg || 0)), p, { color: 0xfff27a, pierceArmor: true }); let cur = tg; const seen = new Set([tg]); for (let i = 0; i < 2; i++) { let nx = null, nd = 3; for (const e of g.run.enemies) { if (e.dead || seen.has(e)) continue; const dd = Math.hypot(e.x - cur.x, e.z - cur.z); if (dd < nd) { nd = dd; nx = e; } } if (!nx) break; seen.add(nx); cur = nx; g.emit({ type: 'zap', x: nx.x, z: nx.z, color: 0xfff27a }); g.damageEnemy(nx, 27 * (1 + 0.5 * (p.lvl - 1)), p, { color: 0xfff27a, pierceArmor: true }); } }), tags: ['aura', 'lightning', 'frost'] });
 t('sanctuary', 'Sanctuary', '⛪', 4, 'buff', 'Touching the king: +120 shield (8/s), 25% damage reduction, +3 hp/s, +30% king damage. Neighbours +40% hp; pulses 6 heal to neighbours every 2 s.', V('prism', 0xeef4ff, 0xffdd66, 1.4, 0.56),
   { stats: { hp: 140 }, kingBuff: { shield: 120, shieldRegen: 8, armor: 0.25, regen: 3, dmg: 0.3 }, adj: { to: 'all', stats: { hp: 0.4 } }, act: pulseHeal({ every: 2, amt: 6 }), tags: ['ward', 'life', 'holy'] });
 t('archmage', 'Archmage', '🧙', 4, 'hero', 'Colossal arcane blasts: 55 damage, radius 2.8, range 8. Touching the king: +40 shield. Front neighbours +30% damage.', V('cone', 0x6633bb, 0xffddff, 1.8, 0.55),
   { arc: 240, stats: { hp: 100, dmg: 55, range: 8, rate: 0.8 }, attack: { type: 'lob', splash: 2.8, speed: 9 }, kingBuff: { shield: 40, shieldRegen: 3 }, adj: { to: 'front', stats: { dmg: 0.3 }, kinds: ['hero'] }, tags: ['ranged', 'magic'] });
+
+// =====================================================================================================
+// MANA: one shared pool. Every piece adds a little to it (def.pool, default 2+tier); def.mana is what ONE activation costs.
+// Pieces whose neighbours have `adj.stats.manaCost` (a % change, negative = cheaper) or `manaFlat` spend less.
+// =====================================================================================================
+add(def('mana_crystal', 'Mana Crystal', '💠', 1, 'item', 'Adds +22 to the shared mana pool and +1 mana/s regeneration. Mana-hungry mages need it.',
+  V('prism', 0x33aaff, 0xccf0ff, 0.9, 0.38), { ...base(14), rarity: 1, stats: { hp: 40 }, pool: 22, manaRegen: 1, tags: ['mana'] }));
+add(def('conduit', 'Arcane Conduit', '🪬', 1, 'buff', 'Every neighbour spends 30% less mana per activation. Also +6 to the mana pool.',
+  V('orb', 0x6655cc, 0xddccff, 0.6, 0.4), { ...base(12), stats: { hp: 40 }, pool: 6, adj: { to: 'all', stats: { manaCost: -0.3 } }, tags: ['mana', 'buff'] }));
+t('arcanist', 'Arcanist', '📚', 2, 'hero', 'A mage that hoards power: 21 damage orbs (radius 1.8), +16 mana pool, +0.6 mana/s. Casts cost 3 mana.', V('cone', 0x3377dd, 0xaaeeff, 1.3, 0.47),
+  { arc: 220, stats: { hp: 60, dmg: 21, range: 6.4, rate: 0.8 }, attack: { type: 'lob', splash: 1.8, speed: 8 }, pool: 16, manaRegen: 0.6, tags: ['ranged', 'magic', 'mana'] });
+t('runemage', 'Runemage', '🔣', 2, 'hero', 'Chain lightning (jumps 3) that costs only 2 mana; every neighbour spends 20% less mana.', V('cone', 0x7744cc, 0xffeeaa, 1.3, 0.47),
+  { stats: { hp: 60, dmg: 15, range: 6.2, rate: 1.0 }, attack: { type: 'chain', jumps: 3 }, adj: { to: 'all', stats: { manaCost: -0.2 } }, tags: ['ranged', 'magic', 'mana'] });
+t('wellspring', 'Wellspring Cleric', '⛲', 2, 'hero', 'Heals 9 per pulse and heals are FREE (no mana). +14 mana pool, +0.8 mana/s.', V('prism', 0xaaddff, 0xffffff, 1.15, 0.44),
+  { stats: { hp: 80, heal: 9, range: 0, rate: 0.9 }, attack: { type: 'heal' }, pool: 14, manaRegen: 0.8, tags: ['support', 'holy', 'mana'] });
+t('mana_font', 'Mana Font', '🌊', 2, 'buff', 'A spring of power: +40 mana pool, +2.2 mana/s, neighbours spend 25% less mana.', V('cylinder', 0x2288ee, 0xbbf4ff, 0.7, 0.55),
+  { stats: { hp: 50 }, pool: 40, manaRegen: 2.2, adj: { to: 'all', stats: { manaCost: -0.25 } }, tags: ['mana', 'buff'] });
+t('arc_conductor', 'Arc Conductor', '🔌', 2, 'turret', 'Forking bolt every 2.2 s (40 damage, 2 forks) for 2 mana. +10 pool.', V('cone', 0x6677dd, 0xfff27a, 1.7, 0.28),
+  { stats: { hp: 55, dmg: 40, range: 7.2 }, act: strike({ every: 2.2, forks: 2 }), pool: 10, tags: ['lightning', 'mana'] });
+t('prism_mage', 'Prism Mage', '🌈', 3, 'hero', 'Refracts power into 36-damage blasts (radius 2.4, range 7.5) that mark enemies. Casts cost 5 mana. +20 pool.', V('cone', 0xaa66ee, 0xffffff, 1.5, 0.5),
+  { arc: 240, stats: { hp: 80, dmg: 36, range: 7.5, rate: 0.8 }, attack: { type: 'lob', splash: 2.4, speed: 9, status: { mark: true, dur: 3 } }, pool: 20, manaRegen: 0.8, tags: ['ranged', 'magic', 'mana'] });
+t('aether_core', 'Aether Core', '🔷', 3, 'buff', 'Touching the king: +90 shield (6/s) and +1 hp/s. +60 mana pool, +3 mana/s, neighbours spend 25% less mana.', V('orb', 0x2266ff, 0xe8f6ff, 1.0, 0.5),
+  { stats: { hp: 90 }, pool: 60, manaRegen: 3, kingBuff: { shield: 90, shieldRegen: 6, regen: 1 }, adj: { to: 'all', stats: { manaCost: -0.25 } }, tags: ['mana', 'ward', 'magic'] });
+t('aegis_nexus', 'Aegis Nexus', '🧬', 4, 'buff', 'Touching the king: +160 shield (9/s), 25% damage reduction, +2 hp/s. +100 mana pool, +5 mana/s; neighbours spend 35% less mana.', V('orb', 0x44aaff, 0xffffff, 1.3, 0.56),
+  { stats: { hp: 140 }, pool: 100, manaRegen: 5, kingBuff: { shield: 160, shieldRegen: 9, armor: 0.25, regen: 2 }, adj: { to: 'all', stats: { manaCost: -0.35 } }, tags: ['mana', 'ward', 'magic'] });
+
+// =====================================================================================================
+// TIER 5: MYTHIC fusions of two legendary-class pieces
+// =====================================================================================================
+t('eternal_phoenix', 'Eternal Phoenix', '🔥', 5, 'hero', 'Five blazing piercing arrows per volley (range 9.5, burn 12/s, 50% slow); every kill heals the king 3 and pays +1 gold. Casts cost 6 mana. +30 pool.', V('cylinder', 0xff4400, 0xfff2aa, 1.9, 0.55),
+  { arc: 150, stats: { hp: 180, dmg: 18, range: 9.5, rate: 1.7 }, attack: { type: 'shot', shots: 5, speed: 20, pierce: 3, status: { burn: 12, slow: 0.5, dur: 3 } }, pool: 30, onKill: (g) => { const k = g.run.king; k.hp = Math.min(k.maxHp, k.hp + 3); g.meta.gold += 1; g.run.loot += 1; }, tags: ['ranged', 'fire', 'holy', 'mythic'] });
+t('seraph_bastion', 'Seraph Bastion', '🏛️', 5, 'hero', 'An angel in a fortress: 1800 hp, 40% less damage, 40-damage swings cleaving 5, heals all neighbours 14 every 1.5 s. King touching: +4 hp/s, +150 shield, 30% reduction. Neighbours +25% damage, +40% hp.', V('box', 0xfff2cc, 0xffaa22, 2.0, 0.72),
+  { solid: true, arc: 200, stats: { hp: 1800, dmg: 40, range: 2.3, rate: 1.2 }, attack: { type: 'melee', cleave: 5 }, onDamaged: thorns({ reduce: 0.4, mulDmg: 1, flat: 10 }), act: pulseHeal({ every: 1.5, amt: 14 }), kingBuff: { regen: 4, shield: 150, shieldRegen: 8, armor: 0.3 }, adj: { to: 'all', stats: { hp: 0.4, dmg: 0.25 } }, pool: 20, tags: ['melee', 'tank', 'holy', 'mythic'] });
+t('world_ender', 'World Ender', '🌍', 5, 'hero', 'Calls down colossal 95-damage meteors (radius 3.4, range 9.5, burn 14/s). Each cast costs 10 mana. +50 pool; front neighbours +40% damage.', V('cone', 0x551188, 0xff8844, 2.3, 0.62),
+  { arc: 250, stats: { hp: 140, dmg: 95, range: 9.5, rate: 0.7 }, attack: { type: 'lob', splash: 3.4, speed: 10, status: { burn: 14, dur: 3 } }, pool: 50, manaRegen: 1.5, adj: { to: 'front', stats: { dmg: 0.4 }, kinds: ['hero'] }, tags: ['ranged', 'magic', 'fire', 'mythic'] });
+
+// ---- post-processing: rarity of bases, mana users ----
+const UNCOMMON = ['mage', 'cleric', 'lancer', 'lightning_rod', 'banner', 'lens', 'heart_crystal', 'mana_crystal'];
+for (const id of UNCOMMON) pieces[id].rarity = 1;
+// mana cost per activation (stat 'dmg' of users is boosted 25%: mana makes them powerful)
+const MANA = { mage: 3, pyromancer: 4, frost_mage: 4, stormcaller: 4, tempest: 5, meteor_mage: 6, chrono_mage: 7, archmage: 8, arcanist: 3, runemage: 2, prism_mage: 5,
+  cleric: 2, lifebloom: 2, saint: 3, archangel: 5, lightning_rod: 3, tesla_orb: 3, arc_conductor: 2, storm_pit: 4, eternal_phoenix: 6, world_ender: 10 };
+for (const [id, c] of Object.entries(MANA)) { const d = pieces[id]; d.mana = c; if (d.stats?.dmg && id !== 'archangel') d.stats.dmg = Math.round(d.stats.dmg * 1.25 * 10) / 10; }
+pieces.wellspring.mana = 0;
