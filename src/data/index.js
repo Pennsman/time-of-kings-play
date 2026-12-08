@@ -1,7 +1,7 @@
-import { pieces } from './pieces.js?v=2649e76';
-import { enemies as baseEnemies } from './enemies.js?v=2649e76';
-import { recipes } from './recipes.js?v=2649e76';
-import { buildTimeline } from './waves.js?v=2649e76';
+import { pieces } from './pieces.js?v=7caf25b';
+import { enemies as baseEnemies } from './enemies.js?v=7caf25b';
+import { recipes } from './recipes.js?v=7caf25b';
+import { buildTimeline } from './waves.js?v=7caf25b';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.9, dmg: 1.2, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);
@@ -16,4 +16,11 @@ function dense(tl) {
   }
   return out.sort((a, b) => a.t - b.t);
 }
-export const data = { pieces, enemies, recipes, timeline: dense(buildTimeline()) };
+// Opening wave: a few raiders already stand ~6 units out when the round loads (they reach the king ~3 s after Start),
+// all from the first flank, so the player can see where to build.
+function withOpening(tl) {
+  const first = tl.find((e) => e.id === 'raider') || tl[0]; const base = first.ang;
+  const opening = [-0.25, 0, 0.25, 0.5].map((o, i) => ({ t: 0, id: 'raider', ang: base + o, dist: 6.5 + (i % 2) * 0.8, hpMul: 1 }));
+  return [...opening, ...tl];
+}
+export const data = { pieces, enemies, recipes, timeline: withOpening(dense(buildTimeline())) };

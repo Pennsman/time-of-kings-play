@@ -276,3 +276,11 @@ const MANA = { mage: 3, pyromancer: 4, frost_mage: 4, stormcaller: 4, tempest: 5
   cleric: 2, lifebloom: 2, saint: 3, archangel: 5, lightning_rod: 3, tesla_orb: 3, arc_conductor: 2, storm_pit: 4, eternal_phoenix: 6, world_ender: 10 };
 for (const [id, c] of Object.entries(MANA)) { const d = pieces[id]; d.mana = c; if (d.stats?.dmg && id !== 'archangel') d.stats.dmg = Math.round(d.stats.dmg * 1.25 * 10) / 10; }
 pieces.wellspring.mana = 0;
+
+// ---- footprints: pieces can cover several hexes (offsets from the anchor, rotate with the piece) ----
+const LINE2 = [[0, 0], [1, 0]], LINE3 = [[0, 0], [1, 0], [2, 0]], TRI = [[0, 0], [1, 0], [0, 1]], RHOMB = [[0, 0], [1, 0], [0, 1], [1, 1]];
+const SHAPES = { barricade: LINE2, spike_wall: LINE2, iron_gate: LINE3, razor_gate: LINE3, ballista: LINE2, minefield: TRI, inferno_field: RHOMB, storm_pit: TRI,
+  sarissa: LINE2, dragoon_lance: LINE2, juggernaut: LINE2, sanctuary: TRI, aegis_nexus: TRI, seraph_bastion: TRI, world_ender: TRI, steam_vent: LINE2 };
+for (const [id, sh] of Object.entries(SHAPES)) pieces[id].shape = sh;
+pieces.barricade.stats.hp = 150;
+pieces.barricade.desc = 'Cheap solid wall that spans 2 hexes. Enemies must chew through it or walk around.';

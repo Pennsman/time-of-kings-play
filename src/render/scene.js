@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=2649e76';
-import { FX } from './fx.js?v=2649e76';
-import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, MAT_SOLID, MAT_GLOW } from './models.js?v=2649e76';
-import { installCombined } from './pieceModels.js?v=2649e76';
+import * as H from '../sim/hex.js?v=7caf25b';
+import { FX } from './fx.js?v=7caf25b';
+import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=7caf25b';
+import { installCombined } from './pieceModels.js?v=7caf25b';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -50,6 +50,60 @@ class RangeViz {
   hide() { this.group.visible = false; }
 }
 
+/** Faint arcing magical tethers between world points: pooled lines + travelling motes, smooth fade in/out. */
+const TETH_N = 24, TETH_SEG = 20;
+class Tethers {
+  constructor(parent) {
+    this.group = new THREE.Group(); parent.add(this.group); this.slots = []; this.sig = -1; this.stamp = 0; this.time = 0;
+    for (let i = 0; i < TETH_N; i++) {
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((TETH_SEG + 1) * 3), 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      const line = new THREE.Line(geo, mat); line.frustumCulled = false; line.visible = false; line.renderOrder = 4; this.group.add(line);
+      this.slots.push({ line, geo, mat, used: false, key: '', ax: 0, az: 0, bx: 0, bz: 0, strong: false, alpha: 0, target: 0, phase: i * 1.7, mk: 0, r: 1, g: 1, b: 1 });
+    }
+    this.motes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), TETH_N * 2);
+    this.motes.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TETH_N * 6), 3); this.motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.motes.frustumCulled = false; this.motes.count = 0; this.motes.renderOrder = 5; this.group.add(this.motes);
+  }
+  set(list) {
+    const n = Math.min(list.length, TETH_N); let h = n;
+    for (let i = 0; i < n; i++) { const t = list[i]; h = (h * 31 + Math.round(t.ax * 100)) % 1000003; h = (h * 31 + Math.round(t.az * 100)) % 1000003; h = (h * 31 + Math.round(t.bx * 100)) % 1000003; h = (h * 31 + Math.round(t.bz * 100)) % 1000003; h = (h * 31 + (t.color | 0) % 65521 + (t.strong ? 7 : 0)) % 1000003; }
+    if (h === this.sig) return; this.sig = h;
+    const st = ++this.stamp, S = this.slots; for (const s of S) s.target = 0;
+    const keys = [];
+    for (let i = 0; i < n; i++) {
+      const t = list[i], key = Math.round(t.ax * 50) + ',' + Math.round(t.az * 50) + ',' + Math.round(t.bx * 50) + ',' + Math.round(t.bz * 50); keys.push(key);
+      const s = S.find(x => x.used && x.mk !== st && x.key === key); if (s) { s.mk = st; s.target = 1; this._style(s, t); }
+    }
+    for (let i = 0; i < n; i++) {
+      const t = list[i], key = keys[i]; if (S.some(x => x.used && x.mk === st && x.key === key)) continue;
+      let s = S.find(x => !x.used); if (!s) { s = null; let ba = 9; for (const x of S) if (x.mk !== st && x.alpha < ba) { ba = x.alpha; s = x; } } if (!s) continue;
+      s.used = true; s.mk = st; s.key = key; s.alpha = 0; s.target = 1; s.ax = t.ax; s.az = t.az; s.bx = t.bx; s.bz = t.bz; this._style(s, t);
+      const p = s.geo.attributes.position.array, y0 = 0.45;
+      for (let k = 0; k <= TETH_SEG; k++) { const u = k / TETH_SEG, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u; p[k * 3] = a * t.ax + b * (t.ax + t.bx) / 2 + c * t.bx; p[k * 3 + 1] = (a + c) * y0 + b * (y0 + 1.2); p[k * 3 + 2] = a * t.az + b * (t.az + t.bz) / 2 + c * t.bz; }
+      s.geo.attributes.position.needsUpdate = true; s.line.visible = true;
+    }
+  }
+  _style(s, t) { s.strong = !!t.strong; s.mat.color.set(t.color ?? 0xffffff); s.r = s.mat.color.r; s.g = s.mat.color.g; s.b = s.mat.color.b; }
+  update(dt, T) {
+    const k = 1 - Math.exp(-dt * 5); let m = 0; const col = this.motes.instanceColor.array, y0 = 0.45;
+    for (const s of this.slots) {
+      if (!s.used) continue;
+      s.alpha += (s.target - s.alpha) * k;
+      if (s.target === 0 && s.alpha < 0.01) { s.used = false; s.line.visible = false; s.key = ''; continue; }
+      const pulse = 0.8 + 0.2 * Math.sin(T * 2.6 + s.phase), base = s.strong ? 0.75 : 0.45;
+      s.mat.opacity = s.alpha * base * pulse;
+      for (let j = 0; j < 2; j++) {
+        const u = (T * (s.strong ? 0.5 : 0.35) + s.phase + j * 0.5) % 1, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
+        const sz = (s.strong ? 0.075 : 0.055) * (0.6 + 0.4 * Math.sin(u * Math.PI)), fade = s.alpha * Math.sin(u * Math.PI) * (s.strong ? 1 : 0.75);
+        _o.position.set(a * s.ax + b * (s.ax + s.bx) / 2 + c * s.bx, (a + c) * y0 + b * (y0 + 1.2), a * s.az + b * (s.az + s.bz) / 2 + c * s.bz); _o.rotation.set(0, 0, 0); _o.scale.setScalar(sz); _o.updateMatrix();
+        this.motes.setMatrixAt(m, _o.matrix); col[m * 3] = s.r * fade; col[m * 3 + 1] = s.g * fade; col[m * 3 + 2] = s.b * fade; m++;
+      }
+    }
+    this.motes.count = m; this.motes.instanceMatrix.needsUpdate = true; this.motes.instanceColor.needsUpdate = true;
+  }
+}
+
 export class Scene3D {
   constructor(canvas, game) {
     this.canvas = canvas; this.game = game; this.time = 0;
@@ -68,7 +122,10 @@ export class Scene3D {
     this.pieceGroups = new Map(); this.proxies = []; this.firstSync = true; this.lastCell = new Map();
     this.etypes = new Map(); this.ehp = new Map(); this.projMeshes = new Map(); this.prevProjs = []; this.projHead = [];
     this._buildShadowsAndBars(); this._buildOverlays();
-    this.ghost = null; this.ghostId = null; this.ghostCache = new Map();
+    this.ghostRoot = new THREE.Group(); this.ghostRoot.visible = false; sc.add(this.ghostRoot); this.ghostCache = new Map(); this.ghostSlots = []; this.ghostRings = []; this._gsig = ''; this.ghostInfo = null;
+    this.ghostRed = new THREE.MeshBasicMaterial({ color: 0xff3a3a, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
+    this.ghostRingMats = { ok: FILL(0x9fe8ff, 0.7), bad: FILL(0xff4444, 0.8) };
+    this.tethers = new Tethers(sc);
     this.hover = null; this.selected = null; this.highlights = []; this.hlMeshes = [];
     this.kingFlash = 0; this.shieldFlash = 0; this.lastZap = null; this.kingDead = false;
     this.raycaster = new THREE.Raycaster(); this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -138,8 +195,8 @@ export class Scene3D {
   _buildOverlays() {
     const sc = this.scene;
     this.hoverRing = new THREE.Mesh(hexRingGeo(0.84, 0.97), FILL(0xffffff, 0.8)); this.hoverFill = new THREE.Mesh(hexFillGeo(0.95), FILL(0xffffff, 0.12));
-    this.selRing = new THREE.Mesh(hexRingGeo(0.82, 0.98), FILL(0xffd34d, 0.95)); this.selRing2 = new THREE.Mesh(hexFillGeo(0.95), FILL(0xffd34d, 0.12));
-    for (const m of [this.hoverRing, this.hoverFill, this.selRing, this.selRing2]) { m.visible = false; m.position.y = 0.02; m.renderOrder = 2; sc.add(m); }
+    this.selPool = []; // one ring+fill per cell of the selected piece
+    for (const m of [this.hoverRing, this.hoverFill]) { m.visible = false; m.position.y = 0.02; m.renderOrder = 2; sc.add(m); }
     this.rangeSel = new RangeViz(sc); this.rangeGhost = new RangeViz(sc);
     this.footprint = []; // adjacency footprint cells for the selected piece
     // rewind streaks live in fx; low-hp warning ring
@@ -193,20 +250,36 @@ export class Scene3D {
   }
 
   // ------------------------------------------------------------------ editor state
-  setGhost(defId, cell, rot = 0) {
-    if (!defId || !cell) { if (this.ghost) this.ghost.visible = false; this.rangeGhost.hide(); return; }
-    if (this.ghostId !== defId) {
-      if (this.ghost) this.scene.remove(this.ghost);
-      let g = this.ghostCache.get(defId);
-      if (!g) { const def = this.game.data.pieces[defId]; if (!def) return; g = new THREE.Group(); g.add(buildPiece(def, 1, true)); this.ghostCache.set(defId, g); }
-      this.ghost = g; this.ghostId = defId; this.scene.add(g);
+  /** Preview of a whole footprint anchored at `cell` (anchor hex) with rotation `rot`. valid=false tints it red. Cheap when args are unchanged. */
+  setGhost(defId, cell, rot = 0, valid = true) {
+    if (!defId || !cell) { this.ghostRoot.visible = false; this.rangeGhost.hide(); this._gsig = ''; this.ghostInfo = null; return; }
+    const sig = defId + '|' + cell.q + ',' + cell.r + '|' + rot + '|' + (valid ? 1 : 0);
+    if (sig === this._gsig) return;
+    const def = this.game.data.pieces[defId]; if (!def) return;
+    let base = this.ghostCache.get(defId);
+    if (!base) { base = buildPiece(def, 1, true); base.userData = {}; this.ghostCache.set(defId, base); }
+    const fp = this.game.footprint(defId, cell.q, cell.r, rot), yaw = -H.dirAngle(rot) + (fp.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0), mats = valid ? this.ghostRingMats.ok : this.ghostRingMats.bad;
+    let n = 0, cx = 0, cz = 0;
+    for (const c of fp) {
+      if (!H.inBoard(c.q, c.r)) continue;
+      const x = H.cellX(c.q, c.r), z = H.cellZ(c.q, c.r); cx += x; cz += z;
+      let s = this.ghostSlots[n];
+      if (!s) { s = { holder: new THREE.Group(), defId: null, model: null }; this.ghostRoot.add(s.holder); this.ghostSlots.push(s); }
+      if (s.defId !== defId) { if (s.model) s.holder.remove(s.model); s.model = base.clone(true); s.defId = defId; s.model.traverse(o => { if (o.isMesh) o.userData.orig = o.material; }); s.holder.add(s.model); s.valid = null; }
+      if (s.valid !== valid) { s.valid = valid; s.model.traverse(o => { if (o.isMesh) o.material = valid ? o.userData.orig : this.ghostRed; }); }
+      s.holder.visible = true; s.holder.position.set(x, 0.04, z); s.model.rotation.y = yaw;
+      let r = this.ghostRings[n]; if (!r) { r = new THREE.Mesh(hexRingGeo(0.84, 0.97), mats); r.renderOrder = 2; r.position.y = 0.03; this.scene.add(r); this.ghostRings.push(r); }
+      r.material = mats; r.visible = true; r.position.x = x; r.position.z = z; n++;
     }
-    const def = this.game.data.pieces[defId];
-    this.ghost.visible = true; this.ghost.position.set(H.cellX(cell.q, cell.r), 0.04, H.cellZ(cell.q, cell.r)); this.ghost.children[0].rotation.y = -H.dirAngle(rot);
-    this.ghostInfo = { cell, rot, def };
-    const st = def.stats || {}; const range = st.range || 0; const arc = def.arc || 360;
-    this.rangeGhost.set(this.ghost.position.x, this.ghost.position.z, rot, range, arc, 0x9fe8ff);
+    for (let i = n; i < this.ghostSlots.length; i++) this.ghostSlots[i].holder.visible = false;
+    for (let i = n; i < this.ghostRings.length; i++) this.ghostRings[i].visible = false;
+    this._gsig = sig; this.ghostRoot.visible = n > 0;
+    if (!n) { this.rangeGhost.hide(); return; }
+    cx /= n; cz /= n; this.ghostInfo = { cell, rot, def, valid };
+    const st = def.stats || {}; this.rangeGhost.set(cx, cz, rot, st.range || 0, def.arc || 360, valid ? 0x9fe8ff : 0xff6a6a);
   }
+  /** list = [{ax,az,bx,bz,color,strong}] world coords (y up). Call every frame; cheap if unchanged. */
+  setTethers(list) { this.tethers.set(list || []); }
   setHover(cell) { this.hover = cell ? { q: cell.q, r: cell.r } : null; }
   setSelected(uid) { this.selected = uid ?? null; }
   setHighlights(list) { this.highlights = list || []; }
@@ -267,29 +340,66 @@ export class Scene3D {
       let g = this.pieceGroups.get(l.uid);
       if (!g || g.userData.id !== l.id || g.userData.lvl !== l.lvl) {
         const old = g;
-        g = new THREE.Group(); const model = buildPiece(def, l.lvl); g.add(model);
-        const proxy = new THREE.Mesh(this._proxyGeo || (this._proxyGeo = new THREE.CylinderGeometry(0.72, 0.72, 1.9, 6).translate(0, 0.95, 0)), this._proxyMat || (this._proxyMat = new THREE.MeshBasicMaterial({ visible: false })));
-        proxy.userData.uid = l.uid; g.add(proxy);
-        g.userData = { id: l.id, lvl: l.lvl, model, proxy, born: this.firstSync ? -9 : this.time, hp: vp ? vp.hp : 0, pulse: 0, def };
-        if (old) { g.userData.born = this.time; g.position.copy(old.position); model.rotation.y = old.userData.model.rotation.y; this.scene.remove(old); this.proxies.splice(this.proxies.indexOf(old.userData.proxy), 1); }
-        else { model.rotation.y = -H.dirAngle(l.rot); g.position.set(H.cellX(l.q, l.r), 0, H.cellZ(l.q, l.r)); }
-        this.scene.add(g); this.pieceGroups.set(l.uid, g); this.proxies.push(proxy);
+        g = new THREE.Group(); const info = this._cellInfo(l);
+        const models = [], proxies = [], m0 = buildPiece(def, l.lvl); m0.userData = {};
+        const geoP = this._proxyGeo || (this._proxyGeo = new THREE.CylinderGeometry(0.72, 0.72, 1.9, 6).translate(0, 0.95, 0)), matP = this._proxyMat || (this._proxyMat = new THREE.MeshBasicMaterial({ visible: false }));
+        for (let i = 0; i < info.cells.length; i++) {
+          const m = i === 0 ? m0 : m0.clone(true); m.userData = { float: m.getObjectByName('float') }; models.push(m); g.add(m);
+          const proxy = new THREE.Mesh(geoP, matP); proxy.userData.uid = l.uid; proxies.push(proxy); g.add(proxy); this.proxies.push(proxy);
+        }
+        g.userData = { uid: l.uid, id: l.id, lvl: l.lvl, models, proxies, slab: null, num: NaN, info, born: this.firstSync ? -9 : this.time, hp: vp ? vp.hp : 0, pulse: 0, def, yaw0: info.cells.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0 };
+        if (old) { g.userData.born = this.time; g.position.copy(old.position); for (const m of models) m.rotation.y = old.userData.models[0].rotation.y; this._dropGroup(old); }
+        else { for (const m of models) m.rotation.y = -H.dirAngle(l.rot) + g.userData.yaw0; g.position.set(info.cx, 0, info.cz); }
+        this.scene.add(g); this.pieceGroups.set(l.uid, g);
       }
-      const u = g.userData, tx = H.cellX(l.q, l.r), tz = H.cellZ(l.q, l.r), k = 1 - Math.exp(-dt * 16);
+      const u = g.userData, num = ((l.q + 10) * 31 + (l.r + 10)) * 8 + l.rot;
+      if (num !== u.num) { u.num = num; u.info = this._cellInfo(l); this._layoutCells(g); }
+      const tx = u.info.cx, tz = u.info.cz, k = 1 - Math.exp(-dt * 16);
       g.position.x = lerp(g.position.x, tx, k); g.position.z = lerp(g.position.z, tz, k);
       if (Math.abs(g.position.x - tx) < 0.002) g.position.x = tx; if (Math.abs(g.position.z - tz) < 0.002) g.position.z = tz;
       // rotation: shortest path
-      const target = -H.dirAngle(l.rot); let cur = u.model.rotation.y, d = target - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); u.model.rotation.y = Math.abs(d) < 0.003 ? target : cur + d * k;
+      const target = -H.dirAngle(l.rot) + u.yaw0; let cur = u.models[0].rotation.y, d = target - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); const ny = Math.abs(d) < 0.003 ? target : cur + d * k;
       // pop-in
       const age = this.time - u.born; let sc = 1; if (age < 0.4) { const t = age / 0.4, c1 = 2.2; sc = 1 + c1 * Math.pow(t - 1, 3) + (c1 - 1) * Math.pow(t - 1, 2); sc = Math.max(0.05, sc); }
       // hit pulse
       if (vp) { if (vp.hp < u.hp - 0.01) u.pulse = 1; u.hp = vp.hp; }
       u.pulse = Math.max(0, u.pulse - dt * 5); sc *= 1 + 0.14 * u.pulse; g.scale.setScalar(sc);
-      const fl = u.model.userData.float; if (fl) { fl.position.y = Math.sin(this.time * 2 + l.uid) * 0.05; fl.rotation.y = this.time * 1.1 + l.uid; }
+      for (let i = 0; i < u.models.length; i++) {
+        const m = u.models[i]; m.rotation.y = ny; const fl = m.userData.float; if (fl) { fl.position.y = Math.sin(this.time * 2 + l.uid + i) * 0.05; fl.rotation.y = this.time * 1.1 + l.uid + i; }
+      }
       if (vp && vp.hp < vp.maxHp * 0.999) this.bars.push({ x: g.position.x, y: pieceTop(def) + 0.2, z: g.position.z, w: 0.95, f: vp.hp / vp.maxHp, c: 0x5de07a, c2: 0xe0a040 });
     }
-    for (const [uid, g] of this.pieceGroups) if (!seen.has(uid)) { this.scene.remove(g); this.proxies.splice(this.proxies.indexOf(g.userData.proxy), 1); this.pieceGroups.delete(uid); }
+    for (const [uid, g] of this.pieceGroups) if (!seen.has(uid)) this._dropGroup(g);
     this.firstSync = false;
+  }
+  _dropGroup(g) { this.scene.remove(g); for (const p of g.userData.proxies) { const i = this.proxies.indexOf(p); if (i >= 0) this.proxies.splice(i, 1); } if (this.pieceGroups.get(g.userData.uid) === g) this.pieceGroups.delete(g.userData.uid); }
+  /** World cells of a layout item plus their centroid. */
+  _cellInfo(l) {
+    const fp = this.game.cellsOf(l), cells = []; let cx = 0, cz = 0;
+    for (const c of fp) { const x = H.cellX(c.q, c.r), z = H.cellZ(c.q, c.r); cx += x; cz += z; cells.push({ q: c.q, r: c.r, x, z }); }
+    return { cells, cx: cx / cells.length, cz: cz / cells.length };
+  }
+  /** Position per-cell models/proxies relative to the centroid and rebuild the connecting slab. */
+  _layoutCells(g) {
+    const u = g.userData, { cells, cx, cz } = u.info;
+    for (let i = 0; i < cells.length; i++) { const x = cells[i].x - cx, z = cells[i].z - cz; u.models[i].position.set(x, 0, z); u.proxies[i].position.set(x, 0, z); }
+    if (u.slab) { g.remove(u.slab); u.slab = null; }
+    if (cells.length > 1) { u.slab = this._buildSlab(u.def, cells, cx, cz); g.add(u.slab); }
+  }
+  _buildSlab(def, cells, cx, cz) {
+    const v = def.vis || {}, col = tint(v.color ?? 0x6a6070, 0.4), acc = v.accent ?? 0xffffff;
+    const sm = this._slabMats || (this._slabMats = new Map()); let mats = sm.get(col + ':' + acc);
+    if (!mats) { mats = { slab: new THREE.MeshStandardMaterial({ color: col, roughness: 0.8, metalness: 0.15, flatShading: true }), rail: new THREE.MeshBasicMaterial({ color: acc, transparent: true, opacity: 0.55, toneMapped: false }) }; sm.set(col + ':' + acc, mats); }
+    const geos = this._slabGeos || (this._slabGeos = { hex: new THREE.CylinderGeometry(0.97, 1.0, 0.1, 6).translate(0, 0.05, 0), box: new THREE.BoxGeometry(1, 0.1, 1).translate(0, 0.05, 0), rail: new THREE.BoxGeometry(1, 0.03, 1).translate(0, 0.115, 0) });
+    const s = new THREE.Group();
+    for (const c of cells) { const m = new THREE.Mesh(geos.hex, mats.slab); m.position.set(c.x - cx, 0, c.z - cz); m.receiveShadow = true; s.add(m); }
+    for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) {
+      const a = cells[i], b = cells[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz); if (d > 1.9) continue; // adjacent only
+      const ang = -Math.atan2(dz, dx), mx = (a.x + b.x) / 2 - cx, mz = (a.z + b.z) / 2 - cz;
+      const m = new THREE.Mesh(geos.box, mats.slab); m.scale.set(d, 1, 0.9); m.position.set(mx, 0, mz); m.rotation.y = ang; s.add(m);
+      const r = new THREE.Mesh(geos.rail, mats.rail); r.scale.set(d * 0.8, 1, 0.14); r.position.set(mx, 0, mz); r.rotation.y = ang; s.add(r);
+    }
+    return s;
   }
 
   // ------------------------------------------------------------------ enemies
@@ -374,23 +484,28 @@ export class Scene3D {
     // selected
     let sel = null, selP = null;
     if (this.selected != null) { sel = game.meta.layout.find(l => l.uid === this.selected) || null; selP = sel ? game.run.pieces.find(p => p.uid === this.selected) : null; }
-    place(this.selRing, sel); place(this.selRing2, sel); this.selRing.material.opacity = 0.6 + 0.4 * pulse;
+    let sinfo = null; if (sel) sinfo = this._cellInfo(sel);
+    for (let i = 0; i < Math.max(this.selPool.length, sinfo ? sinfo.cells.length : 0); i++) {
+      let s = this.selPool[i]; const c = sinfo && sinfo.cells[i];
+      if (!s) { s = { ring: new THREE.Mesh(hexRingGeo(0.82, 0.98), FILL(0xffd34d, 0.95)), fill: new THREE.Mesh(hexFillGeo(0.95), FILL(0xffd34d, 0.12)) }; s.ring.renderOrder = s.fill.renderOrder = 2; this.scene.add(s.ring, s.fill); this.selPool[i] = s; }
+      s.ring.visible = s.fill.visible = !!c; if (c) { s.ring.position.set(c.x, 0.17, c.z); s.fill.position.set(c.x, 0.17, c.z); s.ring.material.opacity = 0.6 + 0.4 * pulse; }
+    }
     for (const m of this.footprint) m.visible = false;
     if (sel) {
       const def = game.data.pieces[sel.id]; const range = selP ? game.stat(selP, 'range') : (def.stats?.range || 0);
-      this.rangeSel.set(H.cellX(sel.q, sel.r), H.cellZ(sel.q, sel.r), sel.rot, range, def.arc || 360, 0xffdd88);
+      this.rangeSel.set(sinfo.cx, sinfo.cz, sel.rot, range, def.arc || 360, 0xffdd88);
       const cells = new Set(); // adjacency footprint
       if (def.adj) for (const rel of SIDES[def.adj.to || 'all']) cells.add((rel + sel.rot) % 6);
       if (def.attack?.type === 'heal') for (let d = 0; d < 6; d++) cells.add(d);
-      let i = 0;
-      for (const d of cells) {
-        const q = sel.q + H.DIRS[d][0], r = sel.r + H.DIRS[d][1]; if (!H.inBoard(q, r) || (q === 0 && r === 0 && !def.kingBuff)) continue;
+      let i = 0; const own = new Set(sinfo.cells.map(c => H.key(c.q, c.r))), done = new Set();
+      for (const d of cells) for (const oc of sinfo.cells) {
+        const q = oc.q + H.DIRS[d][0], r = oc.r + H.DIRS[d][1]; if (!H.inBoard(q, r) || (q === 0 && r === 0 && !def.kingBuff) || own.has(H.key(q, r)) || done.has(H.key(q, r))) continue; done.add(H.key(q, r));
         let m = this.footprint[i]; if (!m) { m = new THREE.Mesh(hexFillGeo(0.9), FILL(0x66e0ff, 0.2)); m.renderOrder = 2; this.scene.add(m); this.footprint.push(m); }
         m.visible = true; m.position.set(H.cellX(q, r), 0.025, H.cellZ(q, r)); m.material.opacity = 0.12 + 0.1 * pulse; i++;
       }
     } else this.rangeSel.hide();
     // ghost
-    if (this.ghost && this.ghost.visible) { this.ghost.children[0].position.y = Math.sin(T * 4) * 0.03; }
+    if (this.ghostRoot.visible) for (const s of this.ghostSlots) s.holder.position.y = 0.04 + Math.sin(T * 4) * 0.03;
     // highlights (merge hints)
     this.hlMeshes.forEach(m => { m.visible = false; });
     this.highlights.forEach((h, i) => {
@@ -440,7 +555,7 @@ export class Scene3D {
     this._look(rk, dt); this._updateCamera(dt);
     this.bars.length = 0;
     this._syncPieces(view, rk, dt); this._syncEnemies(view, dt); this._syncProjs(view, dt); this._syncKing(view, dt);
-    this._syncOverlays(dt); this._syncBars(); this.fx.update(dt);
+    this._syncOverlays(dt); this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
     this.sky.position.copy(this.cam.position);
     this.renderer.render(this.scene, this.cam);
   }

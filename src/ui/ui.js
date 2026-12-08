@@ -1,10 +1,11 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=2649e76';
-import { RARITIES } from '../sim/sim.js?v=2649e76';
+import * as H from '../sim/hex.js?v=7caf25b';
+import { RARITIES } from '../sim/sim.js?v=7caf25b';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 const LABEL = { hp: 'HP', dmg: 'Damage', range: 'Range', rate: 'Rate', heal: 'Heal' };
+const ANVIL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M2 14h12l1.5-1.5H22V10H9L7 8H2z" fill="currentColor"/><path d="M6 14v3h8v-3z" fill="currentColor" opacity=".8"/><path d="M4 19h12v2H4z" fill="currentColor" opacity=".7"/><path d="M15.5 2.5l4 4-2 2-4-4z" fill="currentColor"/><path d="M14.2 5.8L9 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const OWNED_KEY = 'timeofkings.owned.v1';
 const TUT_KEY = 'timeofkings.tut.v1';
 const SIDE_TXT = { all: 'all neighbours', front: 'front neighbours', back: 'rear neighbours', sides: 'side neighbours', tip: 'the tip neighbour', rear: 'the rear neighbour' };
@@ -14,6 +15,7 @@ export class UI {
     this.game = game; this.scene = scene; this.canvas = canvas; this.root = root; this.ctrl = ctrl;
     this.held = null;       // dragging: {src:'shop',idx,drag:true} | {src:'board',uid,drag:true}
     this.shopSel = null;    // shop offer index whose info is open
+    this.recipeOpen = false; // hammer-and-anvil recipe view in the info panel
     this.selected = null;   // uid
     this.down = null; this.sd = null;
     this.cache = {}; this.sigs = {}; this.hlSig = '';
@@ -100,8 +102,7 @@ export class UI {
       const s = e.target.closest('.shopslot'); if (!s || s.classList.contains('sold')) return;
       this.sd = { idx: +s.dataset.i, x: e.clientX, y: e.clientY, moved: false };
     });
-    const tipShow = (e) => { const s = e.target.closest('.shopslot'); if (!s || s.classList.contains('sold') || this.held) return this.hideTip(); this.showTip(s.dataset.id, e.clientX, e.clientY, true); };
-    el.shop.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') tipShow(e); }); el.shop.addEventListener('pointerleave', () => this.hideTip());
+    el.mana.parentElement.addEventListener('click', () => this.showManaHelp());
     el.panel.addEventListener('click', (e) => this.panelClick(e));
 
     // canvas
@@ -151,7 +152,7 @@ export class UI {
     const d = this.down, sd = this.sd;
     if (sd && !sd.moved && Math.hypot(e.clientX - sd.x, e.clientY - sd.y) > 9) {
       sd.moved = true;
-      if (this.canEdit()) { this.held = { src: 'shop', idx: sd.idx, drag: true }; this.shopSel = sd.idx; this.hideTip(); this.refresh(true); }
+      if (this.canEdit()) { this.held = { src: 'shop', idx: sd.idx, drag: true }; if (this.shopSel !== sd.idx) this.recipeOpen = false; this.shopSel = sd.idx; this.refresh(true); }
     }
     if (d) {
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7) {
@@ -165,15 +166,6 @@ export class UI {
     this.pointer = { x: e.clientX, y: e.clientY };
     const over = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
     this.hover = over ? this.scene.cellAt(e.clientX, e.clientY) : null; this.overCanvas = over;
-    if (e.pointerType === 'mouse' && e.target === this.canvas) this.hideTip();
-  }
-
-  /** Where a dropped shop item lands: the free hex under the pointer, else the free hex nearest the pointer's ground point. */
-  dropCell(e) {
-    const c = this.scene.cellAt(e.clientX, e.clientY);
-    if (c && this.game.cellFree(c.q, c.r)) return { q: c.q, r: c.r };
-    const gp = this.scene.groundPoint?.(e.clientX, e.clientY);
-    return this.game.autoCell(gp?.x ?? 0, gp?.z ?? 0);
   }
 
   onUp(e) {
@@ -181,9 +173,9 @@ export class UI {
     const sd = this.sd, d = this.down, held = this.held; this.sd = null; this.down = null;
     const overCanvas = document.elementFromPoint(e.clientX, e.clientY) === this.canvas;
     if (sd) {
-      if (!sd.moved) { this.shopSel = this.shopSel === sd.idx ? null : sd.idx; this.select(null, true); this.refresh(true); return; }
+      if (!sd.moved) { this.recipeOpen = false; this.shopSel = this.shopSel === sd.idx ? null : sd.idx; this.select(null, true); this.refresh(true); return; }
       this.dragEnd();
-      if (held && overCanvas) { const c = this.dropCell(e); this.buyAt(sd.idx, c); } else this.refresh(true);
+      if (held && overCanvas) this.buyAt(sd.idx, this.scene.cellAt(e.clientX, e.clientY), this.scene.groundPoint?.(e.clientX, e.clientY)); else this.refresh(true);
       return;
     }
     if (held?.src === 'board') {
@@ -202,9 +194,9 @@ export class UI {
   }
 
   // ------------------------------------------------------------------ actions
-  buyAt(idx, cell) {
+  buyAt(idx, cell, gp) {
     if (!this.canEdit()) return this.lockedToast();
-    const l = cell ? this.game.buy(idx, cell.q, cell.r) : this.game.buy(idx);
+    const l = this.game.buy(idx, cell?.q, cell?.r, undefined, gp?.x, gp?.z);
     if (!l) { this.toast(this.game.err || 'Cannot buy', true); this.refresh(true); return; }
     this.shopSel = null; this.select(l.uid, true); this.afterEdit();
   }
@@ -215,7 +207,8 @@ export class UI {
   rotateCurrent() {
     if (!this.selected) return;
     if (!this.canEdit()) return this.lockedToast();
-    this.game.rotate(this.selected); this.afterEdit();
+    if (!this.game.rotate(this.selected)) return this.toast(this.game.err || 'Cannot rotate', true);
+    this.afterEdit();
   }
   upgradeSel() {
     if (!this.selected) return;
@@ -235,13 +228,14 @@ export class UI {
     const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
     const a = b.dataset.a;
     if (a === 'close') { this.select(null, true); this.shopSel = null; this.refresh(true); }
+    else if (a === 'rec') { this.recipeOpen = !this.recipeOpen; this.sigs.panel = ''; this.refresh(true); }
     else if (a === 'buy') { if (this.shopSel != null) this.buyAt(this.shopSel, null); }
     else if (a === 'rot') this.rotateCurrent();
     else if (a === 'up') this.upgradeSel();
     else if (a === 'sell') this.sellSel();
   }
   afterEdit() { this.ctrl.save(); this.refresh(true); }
-  select(uid, silent) { this.selected = uid; if (uid != null) this.shopSel = null; this.scene.setSelected?.(uid); if (!silent) this.refresh(true); }
+  select(uid, silent) { if (uid !== this.selected) this.recipeOpen = false; this.selected = uid; if (uid != null) this.shopSel = null; this.scene.setSelected?.(uid); if (!silent) this.refresh(true); }
   cancelAll() { this.dragEnd(); this.shopSel = null; this.select(null, true); this.scene.setGhost?.(null, null, 0); this.scene.setHighlights?.([]); this.refresh(true); }
 
   // ------------------------------------------------------------------ per-frame update
@@ -313,11 +307,11 @@ export class UI {
   rarBadge(id) { return `<span class="rar r${this.rarity(id)}">${this.rname(id)}</span>`; }
   manaLines(id, p) {
     const d = this.pdef(id), out = [];
-    if (d.mana != null && d.mana > 0) { const c = p ? this.game.manaCost(p) : d.mana; out.push(`💠 Costs <b>${fmt(c)}</b> mana per ${d.attack?.type === 'heal' ? 'heal' : 'activation'}${p && c < d.mana - 0.01 ? ` <span class="buff">(base ${d.mana})</span>` : ''}. Fizzles if the pool is empty.`); }
-    else if (d.mana === 0) out.push('💠 Free: uses no mana.');
-    const pool = d.pool ?? (2 + (d.tier || 1)); out.push(`💠 Adds <b>+${fmt(pool)}</b> to the pool${d.manaRegen ? ` and <b>+${fmt(d.manaRegen)}</b>/s regen` : ''}.`);
+    if (d.mana > 0) { const c = p ? this.game.manaCost(p) : d.mana; out.push(`💠 Spends <b>${fmt(c)}</b> mana per ${d.attack?.type === 'heal' ? 'heal' : 'cast'}${p && c < d.mana - 0.01 ? ` <span class="buff">(base ${d.mana})</span>` : ''}; fizzles if the pool is empty.`); }
+    else if (d.mana === 0) out.push('💠 Costs no mana.');
+    if (d.pool != null || d.manaRegen) out.push(`💠 Mana pool <b>+${fmt(d.pool || 0)}</b>${d.manaRegen ? `, refills <b>+${fmt(d.manaRegen)}</b>/s faster` : ''}.`);
     const mc = d.adj?.stats?.manaCost; if (mc) out.push(`💠 Neighbours spend <b>${Math.round(-mc * 100)}%</b> less mana.`);
-    return `<div class="note mana">${out.join('<br>')}</div>`;
+    return out.length ? `<div class="note mana">${out.join('<br>')}</div>` : '';
   }
   statsHtml(d, lvl = 1, buffs = {}) {
     return Object.keys(d.stats || {}).map((key) => {
@@ -325,19 +319,33 @@ export class UI {
       return `<div>${LABEL[key] || key}: <b>${fmt(base * lv * (1 + buff))}</b>${buff ? ` <span class="buff">${buff > 0 ? '+' : ''}${Math.round(buff * 100)}%</span>` : ''}</div>`;
     }).join('');
   }
+  spaces(d) { const n = d.shape?.length || 1; return n > 1 ? `<span class="sp">⬡ ${n} spaces</span>` : ''; }
+  /** Recipe view: partners are shown, results are black silhouettes until the player has owned them. */
+  recipesHtml(id) {
+    const rs = this.recipesWith(id);
+    if (!rs.length) return '<div class="note">Nothing combines with this piece. It is already as grand as it gets.</div>';
+    return '<div class="rlist">' + rs.map((r) => {
+      const o = r.a === id ? r.b : r.a, out = r.out, known = this.owned.has(out), oh = this.owned.has(o);
+      const res = known ? `<span class="rout r${this.rarity(out)}"><span>${this.icon(out)}</span><small>${esc(this.name(out))}</small></span>` : `<span class="rout sil r${this.rarity(out)}"><span class="silic">${this.icon(out)}</span><small>???</small></span>`;
+      return `<div class="rrow"><span class="rin">${this.icon(id)}</span><span class="plus">+</span><span class="rin${oh ? '' : ' dim'}"><span>${this.icon(o)}</span><small>${esc(this.name(o))}</small></span><span class="arrow">→</span>${res}</div>`;
+    }).join('') + '</div><div class="note hint">Pieces standing next to each other fuse after a fight. Silhouettes are recipes you have not discovered yet.</div>';
+  }
   renderPanel() {
     const g = this.game, el = this.el.panel;
     if (this.selected && !this.layoutOf(this.selected)) { this.selected = null; this.scene.setSelected?.(null); }
     let sig = '', mode = '';
     const locked = !this.canEdit();
     if (this.shopSel != null) { const id = this.meta.shop[this.shopSel]; if (!id) this.shopSel = null; else { mode = 'shop'; sig = 'H' + this.shopSel + id + (locked ? 1 : 0) + (this.meta.gold >= g.priceOf(id) ? 1 : 0); } }
-    if (!mode && this.selected) { const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected); if (l) { mode = 'sel'; sig = 'S' + l.uid + l.id + l.lvl + l.rot + this.buffSig(p) + (p ? 1 : 0) + (locked ? 1 : 0) + g.planCombos().map((c) => c.a + '>' + c.b).join(); } }
+    if (!mode && this.selected) { const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected); if (l) { const pl = g.planCombos(); mode = 'sel'; sig = 'S' + l.uid + l.id + l.lvl + l.rot + this.buffSig(p) + (p ? 1 : 0) + (locked ? 1 : 0) + pl.map((c) => c.a + '>' + c.b).join() + pl.blocked.map((c) => c.a + 'x' + c.b).join(); } }
     if (!mode) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } this.sigs.panel = ''; return; }
+    sig += (this.recipeOpen ? 'R' + this.owned.size : '');
     if (this.sigs.panel === sig && !el.hidden) return;
     this.sigs.panel = sig; el.hidden = false;
+    const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>`; };
     if (mode === 'shop') {
       const id = this.meta.shop[this.shopSel], d = this.pdef(id), price = g.priceOf(id);
-      el.innerHTML = `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${this.rarBadge(id)}</div><div class="sub">${esc(d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''}</div></div></div><div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.manaLines(id)}${this.mergeLines(id)}<div class="note hint">Drag it onto a hex (or just beside the board) to buy and place it.</div><div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>Buy · 🪙${price}</button></div>`;
+      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.manaLines(id)}<div class="note hint">Drag it onto a hex (or beside the board) to buy and place it.</div>`;
+      el.innerHTML = `${head(id, '', `${esc(d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''} ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>Buy · 🪙${price}</button></div>`;
       return;
     }
     const l = this.layoutOf(this.selected), d = this.pdef(l.id), p = g.run.pieces.find((x) => x.uid === l.uid);
@@ -345,9 +353,10 @@ export class UI {
     const arc = d.arc && d.arc < 360 ? `<div class="sub">Attack arc ${d.arc}° · facing ${l.rot * 60}°</div>` : '';
     const stars = 'Lv ' + l.lvl + (l.lvl >= 3 ? ' MAX' : '');
     const upC = g.upgradeCost(l);
-    const pc = g.planCombos().find((c) => c.a === l.uid || c.b === l.uid);
-    const fuse = pc ? `<div class="note fuse">✨ After this fight: ${this.icon(this.layoutOf(pc.a === l.uid ? pc.b : pc.a)?.id)} + ${this.icon(l.id)} fuse into <b>${esc(this.name(pc.out))}</b> ${this.rarBadge(pc.out)}</div>` : '';
-    el.innerHTML = `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} <span style="color:var(--gold)">${stars}</span> ${this.rarBadge(l.id)}</div><div class="sub">${esc(d.kind || '')} · <span id="php"></span></div></div></div><div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${kb}${this.manaLines(l.id, p)}${fuse}${pc ? '' : this.mergeLines(l.id)}${locked ? '<div class="note hint">🔒 Locked during the fight.</div>' : ''}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button><button class="btn" data-a="up" id="pUp" ${locked ? 'disabled' : ''}>${l.lvl >= 3 ? 'MAX' : '⬆ ' + upC + '🪙'}</button><button class="btn" data-a="sell" ${locked ? 'disabled' : ''}>💰 +${g.sellValue(l)}</button></div>`;
+    const plan = g.planCombos(); const pc = plan.find((c) => c.a === l.uid || c.b === l.uid), bl = plan.blocked.find((c) => c.a === l.uid || c.b === l.uid);
+    const fuse = pc ? `<div class="note fuse">✨ After this fight: ${this.icon(this.layoutOf(pc.a === l.uid ? pc.b : pc.a)?.id)} + ${this.icon(l.id)} fuse into <b>${this.owned.has(pc.out) ? esc(this.name(pc.out)) : '???'}</b> ${this.rarBadge(pc.out)}</div>` : bl ? `<div class="note warn">⚠ Could fuse into a ${this.rname(bl.out)} piece, but it needs more free room (${this.pdef(bl.out).shape?.length || 1} spaces).</div>` : '';
+    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${esc(d.desc || '')}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${kb}${this.manaLines(l.id, p)}${fuse}${locked ? '<div class="note hint">🔒 Locked during the fight.</div>' : ''}`;
+    el.innerHTML = `${head(l.id, `<span style="color:var(--gold)">${stars}</span>`, `${esc(d.kind || '')} · <span id="php"></span> ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button><button class="btn" data-a="up" id="pUp" ${locked ? 'disabled' : ''}>${l.lvl >= 3 ? 'MAX' : '⬆ ' + upC + '🪙'}</button><button class="btn" data-a="sell" ${locked ? 'disabled' : ''}>💰 +${g.sellValue(l)}</button></div>`;
   }
   adjLine(d, lvl) {
     if (!d.adj) return '';
@@ -362,47 +371,59 @@ export class UI {
     if (hpEl) { const t = p ? `HP ${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}` : 'destroyed this run'; if (hpEl.textContent !== t) hpEl.textContent = t; }
     const up = this.el.panel.querySelector('#pUp'); if (up && this.canEdit()) up.disabled = l.lvl >= 3 || this.meta.gold < this.game.upgradeCost(l);
   }
-  mergeLines(id) {
-    const rs = this.recipesWith(id); if (!rs.length) return '';
-    const lines = rs.slice(0, 4).map((r) => { const o = r.a === id ? r.b : r.a; return `${this.icon(id)}+${this.icon(o)} ${esc(this.name(o))} → ${this.icon(r.out)} ${esc(this.name(r.out))}`; });
-    return `<div class="sub mg">Fuses after a fight when adjacent: ${lines.join(' · ')}${rs.length > 4 ? ` · +${rs.length - 4} more` : ''}</div>`;
+  showManaHelp() {
+    const m = this.modal(`<h2>💠 Mana</h2><p>One pool shared by every piece. Each piece you place makes the pool a little bigger, and it slowly refills by itself.</p><p><b>Casters</b> (mages, clerics, lightning rods…) spend mana every time they act. With an empty pool the action <b>fizzles</b> and the turn is wasted.</p><p><b>Mana Crystals</b> and <b>Fonts</b> enlarge and refill the pool; <b>Conduits</b> make neighbours spend less.</p><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    m.querySelector('[data-ok]').onclick = () => m.remove();
   }
 
-  // ------------------------------------------------------------------ ghost + highlights (every frame)
+  // ------------------------------------------------------------------ ghost, highlights, tethers (every frame)
   updateHints() {
     const h = this.held, sc = this.scene, g = this.game;
     const hl = []; const seen = new Set();
     const mark = (q, r, color) => { const k = H.key(q, r); if (!seen.has(k)) { seen.add(k); hl.push({ q, r, color }); } };
-    // pairs that will fuse after the fight (gold)
-    for (const c of g.planCombos()) for (const u of [c.a, c.b]) { const l = this.layoutOf(u); if (l) mark(l.q, l.r, 0xffd34d); }
+    const tethers = [];
+    const plan = g.planCombos();
+    for (const c of plan) for (const u of [c.a, c.b]) { const l = this.layoutOf(u); if (l) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0xffd34d); }
+    for (const c of plan.blocked) for (const u of [c.a, c.b]) { const l = this.layoutOf(u); if (l) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0xff7755); }
+    // subject of tethers: the piece being dragged / tapped, wherever it is (or would land)
+    let subj = null; // {id, uid, x, z}
     if (h) {
-      let id, rot = 0, ownUid = -1;
-      if (h.src === 'shop') { id = this.meta.shop[h.idx]; } else { const l = this.layoutOf(h.uid); id = l?.id; rot = l?.rot || 0; ownUid = h.uid; }
+      let id, rot = 0, ownUid = -1, spot = null;
+      if (h.src === 'shop') id = this.meta.shop[h.idx]; else { const l = this.layoutOf(h.uid); id = l?.id; rot = l?.rot || 0; ownUid = h.uid; }
       if (id) {
-        let cell = this.hover && H.inBoard(this.hover.q, this.hover.r) && !(this.hover.q === 0 && this.hover.r === 0) ? this.hover : null;
-        if (!cell && this.overCanvas && this.pointer && h.src === 'shop') { const gp = sc.groundPoint?.(this.pointer.x, this.pointer.y); cell = g.autoCell(gp?.x ?? 0, gp?.z ?? 0); }
-        if (h.src === 'shop' && cell) rot = g.outwardRot(cell.q, cell.r);
-        sc.setGhost?.(id, cell, rot); sc.setHover?.(cell);
-        for (const l of this.meta.layout) {
-          if (l.uid === ownUid || !g.recipeFor(id, l.id)) continue;
-          for (const [dq, dr] of H.DIRS) { const q = l.q + dq, r = l.r + dr; if (g.cellFree(q, r)) mark(q, r, 0x59c4ff); }
-        }
-        if (cell) for (const [dq, dr] of H.DIRS) { const n = g.inLayout(cell.q + dq, cell.r + dr); if (n && n.uid !== ownUid && g.recipeFor(id, n.id)) { seen.delete(H.key(n.q, n.r)); const i = hl.findIndex((x) => x.q === n.q && x.r === n.r); if (i >= 0) hl.splice(i, 1); mark(n.q, n.r, 0x66ff99); } }
+        const hv = this.hover && H.inBoard(this.hover.q, this.hover.r) && !(this.hover.q === 0 && this.hover.r === 0) ? this.hover : null;
+        const gp = this.pointer && this.overCanvas ? sc.groundPoint?.(this.pointer.x, this.pointer.y) : null;
+        let valid = true;
+        if (h.src === 'shop') { spot = hv || gp ? g.placementFor(id, hv?.q, hv?.r, undefined, gp?.x, gp?.z) : null; if (spot) rot = spot.rot; }
+        else if (hv) { valid = g.footprintFree(id, hv.q, hv.r, rot, ownUid) || (g.cellsOf(this.layoutOf(ownUid)).length === 1 && !!g.inLayout(hv.q, hv.r) && g.cellsOf(g.inLayout(hv.q, hv.r)).length === 1); spot = { q: hv.q, r: hv.r, rot }; }
+        sc.setGhost?.(id, spot, rot, valid); sc.setHover?.(spot ? { q: spot.q, r: spot.r } : null);
+        const fp = spot ? g.footprint(id, spot.q, spot.r, rot) : null;
+        if (fp) subj = { id, uid: ownUid, x: fp.reduce((a, c) => a + H.cellX(c.q, c.r), 0) / fp.length, z: fp.reduce((a, c) => a + H.cellZ(c.q, c.r), 0) / fp.length };
+        else if (ownUid >= 0) { const p = g.run.pieces.find((x) => x.uid === ownUid); if (p) subj = { id, uid: ownUid, x: p.x, z: p.z }; }
+        if (fp) { const near = new Set(); for (const c of fp) for (const [dq, dr] of H.DIRS) near.add(H.key(c.q + dq, c.r + dr)); this._near = near; } else this._near = null;
       }
+    } else if (this.selected) {
+      const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected);
+      if (l && p) subj = { id: l.id, uid: l.uid, x: p.x, z: p.z };
+      this._near = null;
+    } else if (this.shopSel != null) {
+      const id = this.meta.shop[this.shopSel];
+      if (id) for (const l of this.meta.layout) if (g.recipeFor(id, l.id)) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0xb98cff);
     }
+    if (subj) {
+      const near = this._near || (() => { const l = subj.uid >= 0 ? this.layoutOf(subj.uid) : null; if (!l) return null; const s = new Set(); for (const c of g.cellsOf(l)) for (const [dq, dr] of H.DIRS) s.add(H.key(c.q + dq, c.r + dr)); return s; })();
+      for (const l of this.meta.layout) {
+        if (l.uid === subj.uid || !g.recipeFor(subj.id, l.id)) continue;
+        const p = g.run.pieces.find((x) => x.uid === l.uid); if (!p) continue;
+        const touching = near && g.cellsOf(l).some((c) => near.has(H.key(c.q, c.r)));
+        tethers.push({ ax: subj.x, az: subj.z, bx: p.x, bz: p.z, color: touching ? 0xffd34d : 0xb98cff, strong: !!touching });
+        if (!touching) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0xb98cff);
+      }
+      if (tethers.length > 24) tethers.length = 24;
+    }
+    sc.setTethers?.(tethers);
     const sig = hl.map((x) => x.q + ',' + x.r + x.color).join(';');
     if (sig !== this.hlSig) { this.hlSig = sig; sc.setHighlights?.(hl); }
-  }
-
-  // ------------------------------------------------------------------ tooltip
-  showTip(id, x, y, shop) {
-    const d = this.pdef(id); if (!d) return;
-    const t = this.el.tip;
-    t.innerHTML = `<h4>${d.icon} ${esc(d.name)} ${this.rarBadge(id)}</h4><div class="dim">${esc(d.kind || '')}${shop ? ' · 🪙' + this.game.priceOf(id) : ''}</div><div>${esc(d.desc || '')}</div>`;
-    t.hidden = false;
-    const w = t.offsetWidth, hh = t.offsetHeight;
-    t.style.left = Math.max(6, Math.min(innerWidth - w - 6, x - w / 2)) + 'px';
-    t.style.top = Math.max(6, y - hh - 18) + 'px';
   }
   hideTip() { this.el.tip.hidden = true; }
 
@@ -450,8 +471,8 @@ export class UI {
     const ing = (id) => `<span class="ing${have(id) ? '' : ' no'}">${this.icon(id)} ${esc(this.name(id))}</span>`;
     const body = outs.filter((o) => !f || this.name(o).toLowerCase().includes(f) || groups.get(o).some((r) => this.name(r.a).toLowerCase().includes(f) || this.name(r.b).toLowerCase().includes(f))).map((o) => {
       const d = this.pdef(o) || {}; const rs = groups.get(o);
-      const known = have(o) || rs.some((r) => have(r.a) && have(r.b));
-      return `<div class="rg${known ? '' : ' lock'}"><div class="h"><span class="big">${known ? d.icon || '❔' : '❔'}</span><div><b>${esc(d.name || o)}</b> ${this.rarBadge(o)}</div></div><div class="d">${known ? esc(d.desc || '') : 'Own both ingredients to learn more.'}</div>${rs.map((r) => `<div class="rp">${ing(r.a)} + ${ing(r.b)} → ${this.icon(o)}</div>`).join('')}</div>`;
+      const known = have(o);
+      return `<div class="rg${known ? '' : ' lock'}"><div class="h"><span class="big${known ? '' : ' silic'}">${d.icon || '❔'}</span><div><b>${known ? esc(d.name || o) : '???'}</b> ${this.rarBadge(o)}</div></div><div class="d">${known ? esc(d.desc || '') : 'Fuse it once to reveal it.'}</div>${rs.map((r) => `<div class="rp">${ing(r.a)} + ${ing(r.b)} → ${this.icon(o)}</div>`).join('')}</div>`;
     }).join('');
     const existing = this.el.modals.querySelector('.bookmodal');
     const html = `<h2>📖 Recipes (${outs.length})</h2><div class="book"><input placeholder="Filter by name…" value="${esc(filter)}" />${body || '<p>Nothing matches.</p>'}</div><div class="acts"><button class="btn" data-x>Close</button></div>`;

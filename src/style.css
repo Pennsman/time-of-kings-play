@@ -167,3 +167,23 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 .mbar span { position: relative; font-size: 11px; font-weight: 700; padding-left: 8px; line-height: 14px; text-shadow: 0 1px 2px #000; }
 .row.mana { display: flex; margin-top: 2px; }
 .panel .note.mana { color: #8fc8ff; } .panel .note.fuse { color: #ffd34d; }
+
+/* ---------- recipes, silhouettes, anvil ---------- */
+.panel .hd { padding-right: 30px; }
+.anvil { margin-left: auto; flex: none; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .06); color: var(--gold-l); display: grid; place-items: center; cursor: pointer; }
+.anvil.on { background: linear-gradient(#caa043, #8b6a21); color: #1a1205; border-color: var(--gold-l); }
+.panel .sp { color: #b6c8ff; font-size: 11px; margin-left: 4px; }
+.panel .note.warn { color: #ff9c78; }
+.rlist { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; }
+.rrow { display: flex; align-items: center; gap: 6px; font-size: 20px; background: rgba(255, 255, 255, .04); border-radius: 10px; padding: 4px 6px; }
+.rrow small { display: block; font-size: 9.5px; text-align: center; color: var(--dim); max-width: 60px; line-height: 1.05; }
+.rin, .rout { display: flex; flex-direction: column; align-items: center; min-width: 46px; }
+.rin.dim { opacity: .55; }
+.plus, .arrow { color: var(--dim); font-size: 15px; }
+.rout { margin-left: auto; border-radius: 9px; padding: 2px 6px; border: 1px solid currentColor; }
+.rout.r0 { --rc: var(--r0); color: var(--r0); } .rout.r1 { --rc: var(--r1); color: var(--r1); } .rout.r2 { --rc: var(--r2); color: var(--r2); }
+.rout.r3 { --rc: var(--r3); color: var(--r3); } .rout.r4 { --rc: var(--r4); color: var(--r4); } .rout.r5 { --rc: var(--r5); color: var(--r5); }
+.rout { box-shadow: none !important; }
+.silic { filter: brightness(0) drop-shadow(0 0 2px var(--rc, #aaa)) drop-shadow(0 0 5px var(--rc, #aaa)); }
+.rg.lock .big { filter: brightness(0) drop-shadow(0 0 3px #aaa); }
+.mbar { cursor: pointer; }
