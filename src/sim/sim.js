@@ -1,12 +1,14 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=7caf25b';
-import * as H from './hex.js?v=7caf25b';
+import { makeRng } from './rng.js?v=2db6b49';
+import * as H from './hex.js?v=2db6b49';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
 export const SPAWN_DIST = 15;
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 export const BASE_MANA = 20;
+// economy: gold comes from kills and a flat clear bonus (no income for merely surviving). Kills after the hourglass is charged pay less.
+export const GOLD = { start: 100, kill: 1.0, late: 0.4, bonusBase: 25, bonusPer: 6, reroll: 8 };
 export const targetFor = (round) => Math.min(MAX_T, 10 + 5 * (round - 1));
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const PIECE_R = 0.72;
@@ -18,14 +20,19 @@ export class Game {
   /** data = { pieces:{id:def}, enemies:{id:def}, recipes:[{a,b,out}], timeline:[{t,id,ang}] } */
   constructor(data, opts = {}) {
     this.data = data;
-    this.recipeMap = new Map();
-    for (const r of data.recipes) this.recipeMap.set([r.a, r.b].sort().join('|'), r.out);
+    this.recipeMap = new Map(); this.partnerMap = new Map();
+    for (const r of data.recipes) {
+      r.ins = r.ins || [r.a, r.b]; r.a = r.ins[0]; r.b = r.ins[1];
+      if (r.ins.length === 2) this.recipeMap.set([r.a, r.b].sort().join('|'), r.out);
+      for (const x of r.ins) { if (!this.partnerMap.has(x)) this.partnerMap.set(x, new Set()); for (const y of r.ins) if (y !== x) this.partnerMap.get(x).add(y); }
+    }
+    this.multiRecipes = data.recipes.filter(r => r.ins.length > 2);
     // combined pieces without an explicit cost cost the sum of their parts
-    for (let i = 0; i < 6; i++) for (const r of data.recipes) { const o = data.pieces[r.out]; if (o && o.cost == null && data.pieces[r.a]?.cost != null && data.pieces[r.b]?.cost != null) o.cost = data.pieces[r.a].cost + data.pieces[r.b].cost; }
+    for (let i = 0; i < 8; i++) for (const r of data.recipes) { const o = data.pieces[r.out]; if (o && o.cost == null && r.ins.every(x => data.pieces[x]?.cost != null)) o.cost = r.ins.reduce((t, x) => t + data.pieces[x].cost, 0); }
     // rarity: bases declare def.rarity (default 0); a combined piece is one rarity above its best ingredient
     for (const d of Object.values(data.pieces)) if (d.rarity == null && d.shop) d.rarity = 0;
-    for (let i = 0; i < 8; i++) for (const r of data.recipes) { const a = data.pieces[r.a], b = data.pieces[r.b], o = data.pieces[r.out]; if (a?.rarity != null && b?.rarity != null && o) o.rarity = Math.min(5, Math.max(a.rarity, b.rarity) + 1); }
-    this.meta = this.freshMeta(opts.gold ?? 70, { round: 1, t: 0, runs: 1 });
+    for (let i = 0; i < 8; i++) for (const r of data.recipes) { const o = data.pieces[r.out]; if (o && r.ins.every(x => data.pieces[x]?.rarity != null)) o.rarity = Math.min(5, Math.max(...r.ins.map(x => data.pieces[x].rarity)) + 1); }
+    this.meta = this.freshMeta(opts.gold ?? GOLD.start, { round: 1, t: 0, runs: 1 });
     this.events = [];
     this.rollShop(true);
     this.newRun();
@@ -83,7 +90,7 @@ export class Game {
   }
   killEnemy(e, src) {
     if (e.dead) return; e.dead = true;
-    const b = Math.round(e.def.bounty ?? 1);
+    const b = Math.max(1, Math.round((e.def.bounty ?? 1) * (this.run.t >= this.target() ? GOLD.late : GOLD.kill)));
     this.run.loot += b; this.run.kills++; this.meta.gold += b; this.meta.totalKills++;
     this.emit({ type: 'die', x: e.x, z: e.z, def: e.defId, color: e.def.vis?.color, big: (e.def.tier || 1) >= 6 });
     if (e.def.onDeath) e.def.onDeath(this, e);
@@ -134,7 +141,7 @@ export class Game {
     for (let i = 0; i < 6 && have.length; i++) pick.push(have.splice(rng.int(have.length), 1)[0].id);
     m.shop = pick;
   }
-  reroll() { if (this.meta.gold < 5) return false; this.meta.gold -= 5; this.meta.rolls++; this.rollShop(); return true; }
+  reroll() { if (this.meta.gold < GOLD.reroll) return false; this.meta.gold -= GOLD.reroll; this.meta.rolls++; this.rollShop(); return true; }
   outwardRot(q, r) { const x = H.cellX(q, r), z = H.cellZ(q, r); return ((Math.round(Math.atan2(z, x) / (Math.PI / 3)) % 6) + 6) % 6; }
   /** Best anchor+rotation for a new piece of type id near world point (gx,gz) (default: next to the king). Tries the outward facing first. */
   autoCell(gx = 0, gz = 0, id = null) {
@@ -182,10 +189,12 @@ export class Game {
   }
   upgrade(uid) { if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv += c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
   sell(uid) { if (!this.editable()) return false; const i = this.meta.layout.findIndex(x => x.uid === uid); if (i < 0) return false; this.meta.gold += this.sellValue(this.meta.layout[i]); this.meta.layout.splice(i, 1); this.recompute(); return true; }
+  /** True if a and b appear together in some recipe (2 or more ingredients). */
+  isPartner(a, b) { return !!this.partnerMap.get(a)?.has(b); }
   recipeFor(a, b) { return this.recipeMap.get([a, b].sort().join('|')) || null; }
-  /** Where the fused piece `out` of ingredients l and n would sit. Needs room: its footprint must fit on the two old footprints plus free cells. */
-  fitFusion(l, n, out, occ) {
-    const U = new Set([...this.cellsOf(l), ...this.cellsOf(n)].map(c => H.key(c.q, c.r)));
+  /** Where the fused piece `out` of the ingredient pieces `group` would sit. Needs room: its footprint must fit on the old footprints plus free cells. */
+  fitFusion(group, out, occ) {
+    const l = group[0], U = new Set(group.flatMap(g => this.cellsOf(g)).map(c => H.key(c.q, c.r)));
     const ok = (c) => H.inBoard(c.q, c.r) && !(c.q === 0 && c.r === 0) && (!occ.has(H.key(c.q, c.r)) || U.has(H.key(c.q, c.r)));
     let best = null, bs = -1e9;
     for (let k = 0; k < 6; k++) for (const a of H.allCells()) {
@@ -195,24 +204,36 @@ export class Game {
     }
     return best;
   }
-  /** Which adjacent pairs will fuse after this fight (each piece joins at most one fusion per fight). Result: array with .blocked = pairs that lack room. */
+  /** Which touching groups of pieces will fuse after this fight (2 or more ingredients; each piece joins at most one fusion per fight).
+   *  Result: array of {uids,a,b,out,q,r,rot}; `.blocked` lists groups that lack room. */
   planCombos() {
     const layout = [...this.meta.layout].sort((x, y) => x.uid - y.uid);
     const byUid = new Map(layout.map(l => [l.uid, { ...l }])), occ = new Map();
     for (const l of layout) for (const c of this.cellsOf(l)) occ.set(H.key(c.q, c.r), l);
     const used = new Set(), out = []; out.blocked = [];
     const neighborsOf = (l) => { const set = new Set(); for (const c of this.cellsOf(l)) for (const [dq, dr] of H.DIRS) { const o = occ.get(H.key(c.q + dq, c.r + dr)); if (o && o.uid !== l.uid) set.add(o.uid); } return [...set].map(u => byUid.get(u)).filter(Boolean); };
+    const groupsFor = (l, R) => {
+      const need0 = [...R.ins]; need0.splice(need0.indexOf(l.id), 1); const res = [];
+      const rec = (chosen, need) => {
+        if (res.length >= 4) return; if (!need.length) { res.push(chosen); return; }
+        const cand = new Map(); for (const c of chosen) for (const n of neighborsOf(c)) if (!used.has(n.uid) && !chosen.includes(n) && need.includes(n.id)) cand.set(n.uid, n);
+        for (const n of [...cand.values()].sort((x, y) => x.uid - y.uid)) { const nn = [...need]; nn.splice(nn.indexOf(n.id), 1); rec([...chosen, n], nn); }
+      };
+      rec([l], need0); return res;
+    };
     for (const l0 of layout) {
       const l = byUid.get(l0.uid); if (!l || used.has(l.uid)) continue;
-      const cands = neighborsOf(l).filter(n => !used.has(n.uid)).map(n => ({ n, o: this.recipeFor(l.id, n.id) })).filter(x => x.o)
-        .sort((x, y) => (this.data.pieces[y.o]?.rarity ?? 0) - (this.data.pieces[x.o]?.rarity ?? 0) || x.n.uid - y.n.uid);
-      for (const { n, o } of cands) {
-        const fit = this.fitFusion(l, n, o, occ);
-        if (!fit) { out.blocked.push({ a: l.uid, b: n.uid, out: o }); continue; }
-        for (const c of [...this.cellsOf(l), ...this.cellsOf(n)]) occ.delete(H.key(c.q, c.r));
-        byUid.set(l.uid, { ...l, id: o, q: fit.q, r: fit.r, rot: fit.rot }); byUid.delete(n.uid);
+      const cands = [];
+      for (const n of neighborsOf(l)) { if (used.has(n.uid)) continue; const o = this.recipeFor(l.id, n.id); if (o) cands.push({ group: [l, n], out: o }); }
+      for (const R of this.multiRecipes) if (R.ins.includes(l.id)) for (const g of groupsFor(l, R)) cands.push({ group: g, out: R.out });
+      cands.sort((x, y) => (this.data.pieces[y.out]?.rarity ?? 0) - (this.data.pieces[x.out]?.rarity ?? 0) || y.group.length - x.group.length || x.group[1].uid - y.group[1].uid);
+      for (const { group, out: o } of cands) {
+        const fit = this.fitFusion(group, o, occ); const uids = group.map(g => g.uid);
+        if (!fit) { out.blocked.push({ uids, a: uids[0], b: uids[1], out: o }); continue; }
+        for (const g of group) for (const c of this.cellsOf(g)) occ.delete(H.key(c.q, c.r));
+        byUid.set(l.uid, { ...l, id: o, q: fit.q, r: fit.r, rot: fit.rot }); for (const g of group.slice(1)) byUid.delete(g.uid);
         for (const c of this.footprint(o, fit.q, fit.r, fit.rot)) occ.set(H.key(c.q, c.r), byUid.get(l.uid));
-        used.add(l.uid); used.add(n.uid); out.push({ a: l.uid, b: n.uid, out: o, q: fit.q, r: fit.r, rot: fit.rot }); out.blocked = out.blocked.filter(x => x.a !== l.uid);
+        for (const u of uids) used.add(u); out.push({ uids, a: uids[0], b: uids[1], out: o, q: fit.q, r: fit.r, rot: fit.rot }); out.blocked = out.blocked.filter(x => !x.uids.some(u => uids.includes(u)));
         break;
       }
     }
@@ -222,9 +243,9 @@ export class Game {
   combineAll() {
     const res = [];
     for (const c of this.planCombos()) {
-      const a = this.meta.layout.find(x => x.uid === c.a), b = this.meta.layout.find(x => x.uid === c.b); if (!a || !b) continue;
-      this.meta.layout = this.meta.layout.filter(x => x !== b);
-      a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, b.lvl); a.inv += b.inv; res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
+      const a = this.meta.layout.find(x => x.uid === c.uids[0]), others = c.uids.slice(1).map(u => this.meta.layout.find(x => x.uid === u)); if (!a || others.some(o => !o)) continue;
+      this.meta.layout = this.meta.layout.filter(x => !others.includes(x));
+      a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); a.inv += others.reduce((t, o) => t + o.inv, 0); res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
     }
     if (res.length) { this.recompute(); for (const r of res) this.emit({ type: 'combine', x: H.cellX(r.q, r.r), z: H.cellZ(r.q, r.r), id: r.id, uid: r.uid }); }
     return res;
@@ -267,7 +288,7 @@ export class Game {
   exportMeta() { return JSON.parse(JSON.stringify(this.meta)); }
   importMeta(m) {
     m = { ...m }; if (m.bench?.length) { m.gold = (m.gold || 0) + m.bench.reduce((a, b) => a + Math.floor(b.inv * 0.7), 0); } m.bench = [];
-    this.meta = Object.assign(this.freshMeta(70, { round: 1, t: 0, runs: 1 }), m);
+    this.meta = Object.assign(this.freshMeta(GOLD.start, { round: 1, t: 0, runs: 1 }), m);
     // drop pieces whose footprint no longer fits (older saves / changed shapes): refund 70%
     const occ = new Map(), keep = [];
     for (const l of this.meta.layout) { if (!this.data.pieces[l.id]) continue; const fp = this.cellsOf(l); if (fp.every(c => H.inBoard(c.q, c.r) && !(c.q === 0 && c.r === 0) && !occ.has(H.key(c.q, c.r)))) { for (const c of fp) occ.set(H.key(c.q, c.r), 1); keep.push(l); } else this.meta.gold += Math.floor(l.inv * 0.7); }
@@ -285,9 +306,9 @@ export class Game {
   rewind() {
     const r = this.run, m = this.meta; m.loops++; m.bestT = Math.max(m.bestT, r.t); m.best.t = Math.max(m.best.t || 0, r.t);
     const success = r.t >= this.target() && !r.failed;
-    if (!success) { const reached = m.round, best = { round: Math.max(m.best.round, reached), t: m.best.t, runs: (m.best.runs || 1) + 1 }; this.meta = this.freshMeta(70, best); this.rollShop(); this.newRun(); return { success: false, reset: true, reached, best, combos: [] }; }
+    if (!success) { const reached = m.round, best = { round: Math.max(m.best.round, reached), t: m.best.t, runs: (m.best.runs || 1) + 1 }; this.meta = this.freshMeta(GOLD.start, best); this.rollShop(); this.newRun(); return { success: false, reset: true, reached, best, combos: [] }; }
     const combos = this.combineAll();
-    m.gold += 8 + 3 * m.round; // round-clear bonus
+    m.gold += GOLD.bonusBase + GOLD.bonusPer * m.round; // flat round-clear bonus
     if (this.target() >= MAX_T) m.won = true; else m.round++;
     m.best.round = Math.max(m.best.round, m.round);
     m.rolls = 0; this.rollShop(); this.newRun(); return { success: true, reset: false, combos };
@@ -298,8 +319,6 @@ export class Game {
     run.t += DT; run.tick++; const t = run.t;
     // spawns
     const tl = this.data.timeline; while (run.spawnIdx < tl.length && tl[run.spawnIdx].t <= t) this.spawn(tl[run.spawnIdx++]);
-    // survival income
-    run.income = (run.income || 0) + DT * (0.9 + t / 45); if (run.income >= 1) { const g = Math.floor(run.income); run.income -= g; this.meta.gold += g; run.loot += g; }
     run.mana = Math.min(run.maxMana, run.mana + run.manaRegen * DT);
     // king
     const k = run.king, kb = run.kb;

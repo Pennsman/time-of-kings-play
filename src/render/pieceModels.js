@@ -1,5 +1,5 @@
 // Distinct silhouettes for the base pieces plus tag-driven decorations for combined pieces.
-import { PIECE_MODELS, genericPiece, tint, TIER_COL } from './models.js?v=7caf25b';
+import { PIECE_MODELS, PIECE_TOP, genericPiece, tint, TIER_COL } from './models.js?v=2db6b49';
 
 const V = (def) => def.vis || {};
 const Y0 = 0.12;
@@ -112,11 +112,55 @@ PIECE_MODELS.coin_pot = (b, def) => {
   b.p('cyl', 0xffee77, [0.14, 0.02, 0.14], [0, Y0 + 1.0, 0], { glow: true, float: true, rx: Math.PI / 2 });
 };
 
+
+// ---- thornwall: tall gnarled tree-warden. Faces +x; long axis (roots) runs along local x, which is the line of its 2-hex footprint.
+PIECE_TOP.thornwall = 2.3;
+/** One tapered root segment from point P going out at horizontal angle phi and elevation e (radians), length L, base radius rad. */
+function rootSeg(b, col, P, phi, e, L, rad) {
+  const ce = Math.cos(e), d = [Math.cos(phi) * ce, Math.sin(e), Math.sin(phi) * ce];
+  b.p('cone', col, [rad, L, rad], [P[0] + d[0] * L / 2, P[1] + d[1] * L / 2, P[2] + d[2] * L / 2], { ry: -phi, rz: -(Math.PI / 2 - e) });
+  return [P[0] + d[0] * L, P[1] + d[1] * L, P[2] + d[2] * L];
+}
+PIECE_MODELS.thornwall = (b, def) => {
+  const bark = 0x5a3e26, dark = 0x3a2616, light = 0x7a5634, leaf = 0x1f5a2a, leaf2 = 0x2f7a30, eye = 0xd8ff3a;
+  // roots: along +/-x (long), plus shorter splayed ones; rise and then grip down like toes
+  const roots = [[0.28, 1.5], [-0.28, 1.5], [Math.PI - 0.28, 1.5], [Math.PI + 0.28, 1.5], [1.15, 0.9], [-1.15, 0.9], [Math.PI - 1.15, 0.9], [Math.PI + 1.15, 0.9]];
+  roots.forEach(([phi, L], i) => {
+    const c = i % 2 ? dark : bark, start = [Math.cos(phi) * 0.18, Y0 + 0.3, Math.sin(phi) * 0.18];
+    const mid = rootSeg(b, c, start, phi, 0.38, L * 0.5, 0.26);
+    const end = rootSeg(b, tint(c, 1.15), mid, phi + (i % 2 ? 0.12 : -0.12), -0.42, L * 0.55, 0.17);
+    b.p('cone', light, [0.05, 0.16, 0.05], [end[0], end[1] + 0.02, end[2]], { ry: -phi, rz: -(Math.PI / 2 + 0.6) }); // claw tip
+    rootSeg(b, dark, [Math.cos(phi) * 0.2, Y0 + 0.22, Math.sin(phi) * 0.2], phi, 0.05, L * 0.4, 0.3); // thick buttress hugging the ground
+  });
+  // trunk: wide flared base, ridged
+  b.p('tcone', bark, [0.5, 0.5, 0.5], [0, Y0 + 0.25, 0]);
+  b.p('tcone', bark, [0.42, 1.5, 0.42], [0, Y0 + 0.9, 0]);
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.2, rr = 0.36 - (i % 2) * 0.04; b.p('box', i % 2 ? dark : light, [0.07, 1.3 - (i % 3) * 0.15, 0.09], [Math.cos(a) * rr, Y0 + 0.82 + (i % 3) * 0.05, Math.sin(a) * rr], { ry: -a, rz: 0.05 }); }
+  b.p('tcone', tint(bark, 0.8), [0.3, 0.3, 0.3], [0, Y0 + 1.7, 0]); // neck knot below the crown
+  // face on +x: brow, glowing eyes, mouth hollow
+  b.p('box', dark, [0.1, 0.07, 0.4], [0.27, Y0 + 1.33, 0], { rz: -0.15 });
+  for (const s of [-1, 1]) b.p('box', eye, [0.05, 0.07, 0.1], [0.3, Y0 + 1.26, s * 0.13], { glow: true });
+  b.p('box', 0x1a0e06, [0.06, 0.07, 0.2], [0.31, Y0 + 1.06, 0]);
+  // thorny branch arms
+  for (const s of [-1, 1]) {
+    const e = 0.45, rx = s * (Math.PI / 2 - e), L = 1.05, cy = Y0 + 1.15 + Math.sin(e) * L / 2, cz = s * (0.2 + Math.cos(e) * L / 2);
+    b.p('cone', bark, [0.1, L, 0.1], [0.05, cy, cz], { rx }); // base wide, apex pointing outward and up
+    for (let k = 0; k < 4; k++) { const t = 0.3 + k * 0.17, px = (k % 2 ? 0.12 : -0.02), py = Y0 + 1.15 + Math.sin(e) * L * t + 0.06, pz = s * (0.2 + Math.cos(e) * L * t); b.p('cone', 0xcfe28a, [0.04, 0.22, 0.04], [px, py + 0.08, pz], { rz: k % 2 ? -0.7 : 0.7, rx: s * -0.3 }); }
+    b.p('sph', leaf2, [0.2, 0.15, 0.2], [0.05, Y0 + 1.15 + Math.sin(e) * L + 0.05, s * (0.2 + Math.cos(e) * L)]); // leaf tuft at the tip
+    const e2 = 0.9, L2 = 0.5, bx = [0.05, Y0 + 1.15 + Math.sin(e) * L * 0.6, s * (0.2 + Math.cos(e) * L * 0.6)];
+    b.p('cone', dark, [0.06, L2, 0.06], [bx[0] + 0.12, bx[1] + L2 / 2 * Math.sin(e2) + 0.02, bx[2] + s * L2 / 2 * Math.cos(e2) * 0.3], { rz: -0.6, rx: s * -0.2 }); // twig
+  }
+  // leafy crown (tops out ~2.0 + above ground)
+  b.p('sph', leaf, [0.7, 0.42, 0.7], [0, Y0 + 1.85, 0]);
+  for (const [x, y, z, r, c] of [[-0.35, 1.75, 0.3, 0.38, leaf2], [-0.3, 1.8, -0.35, 0.36, leaf2], [0.3, 1.7, -0.3, 0.32, leaf], [0.32, 1.72, 0.32, 0.32, leaf2], [0, 2.05, 0, 0.4, leaf], [-0.1, 2.12, 0.15, 0.24, 0x3f9a3a]]) b.p('sph', c, [r, r * 0.75, r], [x, Y0 + y, z]);
+  for (let i = 0; i < 5; i++) { const a = i * 1.2566 + 0.4; b.p('cone', 0xcfe28a, [0.05, 0.26, 0.05], [Math.cos(a) * 0.62, Y0 + 1.6, Math.sin(a) * 0.62], { rz: -Math.cos(a) * 1.0, rx: Math.sin(a) * 1.0 }); }
+  b.p('sph', eye, [0.05, 0.05, 0.05], [-0.2, Y0 + 2.0, 0.45], { glow: true, float: true }); b.p('sph', eye, [0.04, 0.04, 0.04], [0.15, Y0 + 2.15, -0.4], { glow: true, float: true }); // drifting spores
+};
+
 // combined pieces: fall back to generic by kind + decorations (tags/tier); a few get their own special touches
 const SPECIAL = {
   dragonbow: (b) => { b.p('cone', 0xcc3322, [0.1, 0.4, 0.1], [0, Y0 + 1.6, -0.2], { rz: 0.3 }); b.p('cone', 0xcc3322, [0.1, 0.4, 0.1], [0, Y0 + 1.6, 0.2], { rz: 0.3 }); },
   tempest: (b) => { b.p('tor', 0xbbf0ff, [0.5, 0.5, 0.5], [0, Y0 + 1.4, 0], { glow: true, float: true }); },
-  thornwall: (b) => { b.p('sph', 0x2f7a30, [0.5, 0.35, 0.8], [0, Y0 + 1.2, 0]); },
   steam_vent: (b) => { b.p('sph', 0xe8eef5, [0.2, 0.2, 0.2], [0, Y0 + 0.8, 0], { glow: true, float: true }); b.p('sph', 0xe8eef5, [0.14, 0.14, 0.14], [0.2, Y0 + 1.1, 0.1], { glow: true, float: true }); },
   forge: (b) => { b.p('box', 0x3a2a22, [0.3, 0.7, 0.3], [-0.3, Y0 + 1.0, 0]); b.p('box', 0xff7722, [0.5, 0.12, 0.5], [0.0, Y0 + 0.83, 0], { glow: true }); b.p('box', 0x6a6a72, [0.3, 0.14, 0.5], [0.3, Y0 + 0.88, 0]); },
   chrono_mage: (b) => { b.p('tor', 0x99ffee, [0.6, 0.6, 0.6], [0, Y0 + 1.1, 0], { glow: true, float: true, rz: 0.4 }); b.p('oct', 0x99ffee, [0.14, 0.22, 0.14], [0, Y0 + 1.1, 0], { glow: true, float: true }); },

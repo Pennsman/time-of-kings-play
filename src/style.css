@@ -187,3 +187,12 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 .silic { filter: brightness(0) drop-shadow(0 0 2px var(--rc, #aaa)) drop-shadow(0 0 5px var(--rc, #aaa)); }
 .rg.lock .big { filter: brightness(0) drop-shadow(0 0 3px #aaa); }
 .mbar { cursor: pointer; }
+
+/* ---------- match glow, sell zone ---------- */
+.shopslot.match { animation: matchPulse 1.6s ease-in-out infinite; border-color: #59b4ff; }
+@keyframes matchPulse { 0%, 100% { box-shadow: inset 0 -3px 0 var(--rc, transparent), 0 0 4px 1px rgba(89, 180, 255, .35); } 50% { box-shadow: inset 0 -3px 0 var(--rc, transparent), 0 0 14px 5px rgba(89, 180, 255, .8); } }
+.sellzone { display: none; align-items: center; justify-content: center; gap: 10px; min-height: 76px; border: 2px dashed #d9524a; border-radius: 14px; background: rgba(120, 30, 30, .55); font-size: 15px; color: #ffd0cc; transition: background .15s, transform .15s; }
+.sellzone span { font-size: 26px; } .sellzone i { font-style: normal; color: var(--gold-l); font-weight: 700; }
+.sellzone.hot { background: rgba(200, 50, 40, .85); transform: scale(1.02); }
+.dock.selling .shop { display: none; } .dock.selling .sellzone { display: flex; }
+.slot.r0 { --rc: var(--r0); } .slot.r1 { --rc: var(--r1); } .slot.r2 { --rc: var(--r2); } .slot.r3 { --rc: var(--r3); } .slot.r4 { --rc: var(--r4); } .slot.r5 { --rc: var(--r5); }

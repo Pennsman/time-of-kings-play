@@ -1,12 +1,14 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=7caf25b';
-import { FX } from './fx.js?v=7caf25b';
-import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=7caf25b';
-import { installCombined } from './pieceModels.js?v=7caf25b';
+import * as H from '../sim/hex.js?v=2db6b49';
+import { FX } from './fx.js?v=2db6b49';
+import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=2db6b49';
+import { installCombined } from './pieceModels.js?v=2db6b49';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
+/** Multi-cell heroes/turrets render as ONE bigger model at the centroid; everything else keeps a model per cell. */
+export const bigScale = (def, n) => ((def?.kind === 'hero' || def?.kind === 'turret') && n > 1 ? (n === 2 ? 1.35 : 1.6) : 1);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const _o = new THREE.Object3D(), _c = new THREE.Color(), _c2 = new THREE.Color(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -260,18 +262,25 @@ export class Scene3D {
     if (!base) { base = buildPiece(def, 1, true); base.userData = {}; this.ghostCache.set(defId, base); }
     const fp = this.game.footprint(defId, cell.q, cell.r, rot), yaw = -H.dirAngle(rot) + (fp.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0), mats = valid ? this.ghostRingMats.ok : this.ghostRingMats.bad;
     let n = 0, cx = 0, cz = 0;
-    for (const c of fp) {
-      if (!H.inBoard(c.q, c.r)) continue;
-      const x = H.cellX(c.q, c.r), z = H.cellZ(c.q, c.r); cx += x; cz += z;
-      let s = this.ghostSlots[n];
+    const inb = fp.filter(c => H.inBoard(c.q, c.r)), bs = bigScale(def, fp.length), single = bs > 1 && inb.length === fp.length;
+    if (single) for (const c of inb) { cx += H.cellX(c.q, c.r); cz += H.cellZ(c.q, c.r); }
+    const slot = (i, x, z, sc) => {
+      let s = this.ghostSlots[i];
       if (!s) { s = { holder: new THREE.Group(), defId: null, model: null }; this.ghostRoot.add(s.holder); this.ghostSlots.push(s); }
       if (s.defId !== defId) { if (s.model) s.holder.remove(s.model); s.model = base.clone(true); s.defId = defId; s.model.traverse(o => { if (o.isMesh) o.userData.orig = o.material; }); s.holder.add(s.model); s.valid = null; }
       if (s.valid !== valid) { s.valid = valid; s.model.traverse(o => { if (o.isMesh) o.material = valid ? o.userData.orig : this.ghostRed; }); }
-      s.holder.visible = true; s.holder.position.set(x, 0.04, z); s.model.rotation.y = yaw;
+      s.holder.visible = true; s.holder.position.set(x, 0.04, z); s.holder.scale.setScalar(sc); s.model.rotation.y = yaw;
+    };
+    let slots = 0;
+    if (single) { slot(slots++, cx / inb.length, cz / inb.length, bs); cx = cz = 0; }
+    for (const c of fp) {
+      if (!H.inBoard(c.q, c.r)) continue;
+      const x = H.cellX(c.q, c.r), z = H.cellZ(c.q, c.r); cx += x; cz += z;
+      if (!single) slot(slots++, x, z, 1);
       let r = this.ghostRings[n]; if (!r) { r = new THREE.Mesh(hexRingGeo(0.84, 0.97), mats); r.renderOrder = 2; r.position.y = 0.03; this.scene.add(r); this.ghostRings.push(r); }
       r.material = mats; r.visible = true; r.position.x = x; r.position.z = z; n++;
     }
-    for (let i = n; i < this.ghostSlots.length; i++) this.ghostSlots[i].holder.visible = false;
+    for (let i = slots; i < this.ghostSlots.length; i++) this.ghostSlots[i].holder.visible = false;
     for (let i = n; i < this.ghostRings.length; i++) this.ghostRings[i].visible = false;
     this._gsig = sig; this.ghostRoot.visible = n > 0;
     if (!n) { this.rangeGhost.hide(); return; }
@@ -342,12 +351,13 @@ export class Scene3D {
         const old = g;
         g = new THREE.Group(); const info = this._cellInfo(l);
         const models = [], proxies = [], m0 = buildPiece(def, l.lvl); m0.userData = {};
+        const bs = bigScale(def, info.cells.length), nModels = bs > 1 ? 1 : info.cells.length;
         const geoP = this._proxyGeo || (this._proxyGeo = new THREE.CylinderGeometry(0.72, 0.72, 1.9, 6).translate(0, 0.95, 0)), matP = this._proxyMat || (this._proxyMat = new THREE.MeshBasicMaterial({ visible: false }));
         for (let i = 0; i < info.cells.length; i++) {
-          const m = i === 0 ? m0 : m0.clone(true); m.userData = { float: m.getObjectByName('float') }; models.push(m); g.add(m);
+          if (i < nModels) { const m = i === 0 ? m0 : m0.clone(true); m.userData = { float: m.getObjectByName('float') }; if (bs > 1) m.scale.setScalar(bs); models.push(m); g.add(m); }
           const proxy = new THREE.Mesh(geoP, matP); proxy.userData.uid = l.uid; proxies.push(proxy); g.add(proxy); this.proxies.push(proxy);
         }
-        g.userData = { uid: l.uid, id: l.id, lvl: l.lvl, models, proxies, slab: null, num: NaN, info, born: this.firstSync ? -9 : this.time, hp: vp ? vp.hp : 0, pulse: 0, def, yaw0: info.cells.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0 };
+        g.userData = { uid: l.uid, id: l.id, lvl: l.lvl, models, proxies, slab: null, num: NaN, info, bs, born: this.firstSync ? -9 : this.time, hp: vp ? vp.hp : 0, pulse: 0, def, yaw0: info.cells.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0 };
         if (old) { g.userData.born = this.time; g.position.copy(old.position); for (const m of models) m.rotation.y = old.userData.models[0].rotation.y; this._dropGroup(old); }
         else { for (const m of models) m.rotation.y = -H.dirAngle(l.rot) + g.userData.yaw0; g.position.set(info.cx, 0, info.cz); }
         this.scene.add(g); this.pieceGroups.set(l.uid, g);
@@ -367,7 +377,7 @@ export class Scene3D {
       for (let i = 0; i < u.models.length; i++) {
         const m = u.models[i]; m.rotation.y = ny; const fl = m.userData.float; if (fl) { fl.position.y = Math.sin(this.time * 2 + l.uid + i) * 0.05; fl.rotation.y = this.time * 1.1 + l.uid + i; }
       }
-      if (vp && vp.hp < vp.maxHp * 0.999) this.bars.push({ x: g.position.x, y: pieceTop(def) + 0.2, z: g.position.z, w: 0.95, f: vp.hp / vp.maxHp, c: 0x5de07a, c2: 0xe0a040 });
+      if (vp && vp.hp < vp.maxHp * 0.999) this.bars.push({ x: g.position.x, y: pieceTop(def) * u.bs + 0.2 + (u.bs > 1 ? 0.1 : 0), z: g.position.z, w: 0.95, f: vp.hp / vp.maxHp, c: 0x5de07a, c2: 0xe0a040 });
     }
     for (const [uid, g] of this.pieceGroups) if (!seen.has(uid)) this._dropGroup(g);
     this.firstSync = false;
@@ -382,12 +392,12 @@ export class Scene3D {
   /** Position per-cell models/proxies relative to the centroid and rebuild the connecting slab. */
   _layoutCells(g) {
     const u = g.userData, { cells, cx, cz } = u.info;
-    for (let i = 0; i < cells.length; i++) { const x = cells[i].x - cx, z = cells[i].z - cz; u.models[i].position.set(x, 0, z); u.proxies[i].position.set(x, 0, z); }
+    for (let i = 0; i < cells.length; i++) { const x = cells[i].x - cx, z = cells[i].z - cz; if (u.models[i]) u.models[i].position.set(u.bs > 1 ? 0 : x, 0, u.bs > 1 ? 0 : z); u.proxies[i].position.set(x, 0, z); }
     if (u.slab) { g.remove(u.slab); u.slab = null; }
     if (cells.length > 1) { u.slab = this._buildSlab(u.def, cells, cx, cz); g.add(u.slab); }
   }
   _buildSlab(def, cells, cx, cz) {
-    const v = def.vis || {}, col = tint(v.color ?? 0x6a6070, 0.4), acc = v.accent ?? 0xffffff;
+    const big = bigScale(def, cells.length) > 1, v = def.vis || {}, col = tint(v.color ?? 0x6a6070, big ? 0.28 : 0.4), acc = v.accent ?? 0xffffff;
     const sm = this._slabMats || (this._slabMats = new Map()); let mats = sm.get(col + ':' + acc);
     if (!mats) { mats = { slab: new THREE.MeshStandardMaterial({ color: col, roughness: 0.8, metalness: 0.15, flatShading: true }), rail: new THREE.MeshBasicMaterial({ color: acc, transparent: true, opacity: 0.55, toneMapped: false }) }; sm.set(col + ':' + acc, mats); }
     const geos = this._slabGeos || (this._slabGeos = { hex: new THREE.CylinderGeometry(0.97, 1.0, 0.1, 6).translate(0, 0.05, 0), box: new THREE.BoxGeometry(1, 0.1, 1).translate(0, 0.05, 0), rail: new THREE.BoxGeometry(1, 0.03, 1).translate(0, 0.115, 0) });

@@ -399,10 +399,12 @@ export function buildPiece(def, lvl = 1, ghost = false) {
   const fl = new THREE.Group(); fl.name = 'float';
   for (const m of [f1, f2]) if (m) fl.add(m);
   g.add(fl);
-  g.userData.float = fl; g.userData.top = top;
+  g.userData.float = fl;
   return g;
 }
 function ghostMat(m) { const c = m.clone(); c.transparent = true; c.opacity = 0.55; c.depthWrite = false; return c; }
 
-export function pieceTop(def) { return (def?.vis?.h ?? 0.8) + (def?.kind === 'hero' ? 0.5 : 0.35); }
+/** Models taller than vis.h suggests register their real top here. */
+export const PIECE_TOP = {};
+export function pieceTop(def) { return PIECE_TOP[def?.id] ?? ((def?.vis?.h ?? 0.8) + (def?.kind === 'hero' ? 0.5 : 0.35)); }
 export { PIECE_MODELS, ENEMY_MODELS, genericPiece };

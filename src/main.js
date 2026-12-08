@@ -1,12 +1,12 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=7caf25b';
-import { data } from './data/index.js?v=7caf25b';
-import { Scene3D } from './render/scene.js?v=7caf25b';
-import { UI } from './ui/ui.js?v=7caf25b';
+import { Game, DT } from './sim/sim.js?v=2db6b49';
+import { data } from './data/index.js?v=2db6b49';
+import { Scene3D } from './render/scene.js?v=2db6b49';
+import { UI } from './ui/ui.js?v=2db6b49';
 
 const SAVE_KEY = 'timeofkings.v2';
 const SPEEDS = [1, 2, 3];
-const SLOW_TIME = 1.0, FELL_TIME = 1.5;
+const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.55; // tap -> halt, hang, then the rewind swings back
 
 const canvas = document.getElementById('view');
 const game = new Game(data);
@@ -28,10 +28,10 @@ try {
 const scene = new Scene3D(canvas, game);
 
 // ---- state ----
-let phase = 'plan';       // plan | run | paused | slowing | rewinding
+let phase = 'plan';       // plan | run | paused | slowing | hang | rewinding
 let speed = 1, acc = 0, last = performance.now();
 let slowT = 0, slowDur = SLOW_TIME, fell = false, chargedShown = false;
-let rewT = 0, rewDur = 2.2, rewFrames = [], saveT = 0;
+let rewT = 0, rewDur = 2.2, rewFrames = [], saveT = 0, hangT = 0;
 
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(game.exportMeta())); } catch { /* storage full or blocked */ } }
 
@@ -75,10 +75,13 @@ function startSlow(didFall) {
   else ui.banner('⏳ Time bends…', '', 1400);
 }
 
-function startRewind() {
+function startHang() {
   const fr = game.run.frames.slice(), cur = game.frame();
   if (!fr.length || fr[fr.length - 1].t < cur.t) fr.push(cur);
-  rewFrames = fr; rewT = 0; rewDur = Math.min(3.2, 1.6 + fr.length / 400);
+  rewFrames = fr; hangT = 0; phase = 'hang';
+}
+function startRewind() {
+  rewT = 0; rewDur = Math.min(3.4, 1.7 + rewFrames.length / 400);
   phase = 'rewinding';
   document.body.classList.remove('slowing'); document.body.classList.add('rewinding');
 }
@@ -108,6 +111,7 @@ function frameAt(frames, p) {
 }
 
 const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+const easeCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2); // slow start, fast middle, soft landing
 
 function stepSim(scale, dt) {
   acc += dt * speed * scale;
@@ -131,16 +135,23 @@ function frame(now) {
       view = game.frame();
       break;
     case 'slowing': {
-      slowT += dt; const k = Math.max(0, 1 - ease(Math.min(1, slowT / slowDur)));
+      slowT += dt; const x = Math.min(1, slowT / slowDur), k = Math.pow(1 - x, 2.4); // time curves smoothly to a halt
       if (!game.run.over) { stepSim(k, dt); if (game.run.over && !fell) { fell = true; ui.banner('THE KING FELL', 'bad', 2200); } }
-      view = game.frame(); opts.rewind = 0.3 * Math.min(1, slowT / slowDur);
-      if (slowT >= slowDur) startRewind();
+      view = game.frame(); opts.rewind = 0.3 * x;
+      if (slowT >= slowDur) startHang();
+      break;
+    }
+    case 'hang': { // frozen moment: a tiny creep backwards, like a stretched rubber band, then it snaps into the rewind
+      hangT += dt; const x = Math.min(1, hangT / HANG_TIME);
+      view = frameAt(rewFrames, 0.012 * Math.sin(Math.PI * x) * Math.sin(Math.PI * x));
+      opts.rewind = 0.3 + 0.1 * Math.sin(Math.PI * x);
+      if (hangT >= HANG_TIME) startRewind();
       break;
     }
     case 'rewinding': {
       rewT += dt; const p = Math.min(1, rewT / rewDur);
-      view = frameAt(rewFrames, ease(p));
-      opts = { rewind: 0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, p)) * 0.9 + 0.1 * p, rewinding: true };
+      view = frameAt(rewFrames, easeCubic(p));
+      opts = { rewind: 0.4 + 0.5 * Math.sin(Math.PI * Math.min(1, p)) + 0.1 * p, rewinding: true };
       if (p >= 1) { finishRewind(); view = game.frame(); opts = { rewind: 0, rewinding: false }; }
       break;
     }

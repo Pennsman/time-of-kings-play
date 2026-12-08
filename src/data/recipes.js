@@ -29,7 +29,7 @@ export const recipes = [
   // ---- tier 3
   { a: 'fire_archer', b: 'lens', out: 'dragonbow' },
   { a: 'frost_mage', b: 'lightning_rod', out: 'tempest' },
-  { a: 'bulwark', b: 'thorn_bush', out: 'thornwall' },
+  { ins: ['bulwark', 'thorn_bush', 'barricade'], out: 'thornwall' },
   { a: 'lifebloom', b: 'magic_orb', out: 'saint' },
   { a: 'halberdier', b: 'lens', out: 'sarissa' },
   { a: 'trapper', b: 'mine', out: 'bombardier' },
@@ -40,15 +40,15 @@ export const recipes = [
   { a: 'iron_gate', b: 'thorn_bush', out: 'razor_gate' },
   { a: 'minefield', b: 'fire_oil', out: 'inferno_field' },
   // ---- tier 4
-  { a: 'dragonbow', b: 'heart_crystal', out: 'phoenix_bow' },
-  { a: 'tempest', b: 'bell', out: 'chrono_mage' },
-  { a: 'thornwall', b: 'iron_charm', out: 'juggernaut' },
-  { a: 'saint', b: 'banner', out: 'archangel' },
-  { a: 'sarissa', b: 'fire_oil', out: 'dragoon_lance' },
-  { a: 'bombardier', b: 'fire_oil', out: 'powder_master' },
-  { a: 'steam_vent', b: 'lightning_rod', out: 'storm_pit' },
-  { a: 'aegis', b: 'bell', out: 'sanctuary' },
-  { a: 'meteor_mage', b: 'magic_orb', out: 'archmage' },
+  { ins: ['dragonbow', 'heart_crystal', 'fire_oil'], out: 'phoenix_bow' },
+  { ins: ['tempest', 'bell', 'mana_crystal'], out: 'chrono_mage' },
+  { ins: ['thornwall', 'iron_charm', 'whetstone'], out: 'juggernaut' },
+  { ins: ['saint', 'banner', 'lens'], out: 'archangel' },
+  { ins: ['sarissa', 'fire_oil', 'banner'], out: 'dragoon_lance' },
+  { ins: ['bombardier', 'fire_oil', 'mine'], out: 'powder_master' },
+  { ins: ['steam_vent', 'lightning_rod', 'frost_rune'], out: 'storm_pit' },
+  { ins: ['aegis', 'bell', 'heart_crystal'], out: 'sanctuary' },
+  { ins: ['meteor_mage', 'magic_orb', 'mana_crystal'], out: 'archmage' },
   // mana line
   { a: 'mage', b: 'mana_crystal', out: 'arcanist' },
   { a: 'mage', b: 'conduit', out: 'runemage' },
@@ -57,9 +57,11 @@ export const recipes = [
   { a: 'lightning_rod', b: 'conduit', out: 'arc_conductor' },
   { a: 'arcanist', b: 'lens', out: 'prism_mage' },
   { a: 'mana_font', b: 'magic_orb', out: 'aether_core' },
-  { a: 'aether_core', b: 'iron_charm', out: 'aegis_nexus' },
+  { ins: ['aether_core', 'iron_charm', 'magic_orb'], out: 'aegis_nexus' },
   // mythic fusions
-  { a: 'phoenix_bow', b: 'chrono_mage', out: 'eternal_phoenix' },
-  { a: 'archangel', b: 'juggernaut', out: 'seraph_bastion' },
-  { a: 'archmage', b: 'dragoon_lance', out: 'world_ender' },
+  { ins: ['phoenix_bow', 'chrono_mage', 'heart_crystal'], out: 'eternal_phoenix' },
+  { ins: ['archangel', 'juggernaut', 'magic_orb'], out: 'seraph_bastion' },
+  { ins: ['archmage', 'dragoon_lance', 'mana_crystal'], out: 'world_ender' },
 ];
+
+for (const r of recipes) { r.ins = r.ins || [r.a, r.b]; r.a = r.ins[0]; r.b = r.ins[1]; }

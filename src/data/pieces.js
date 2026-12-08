@@ -69,7 +69,7 @@ const pulseHeal = ({ every = 2, amt = 6 }) => (g, p, dt) => {
 
 const V = (shape, color, accent, h = 1, r = 0.45) => ({ shape, color, accent, h, r });
 const def = (id, name, icon, tier, kind, desc, vis, rest) => ({ id, name, icon, tier, kind, desc, vis, ...rest });
-const base = (cost) => ({ shop: true, cost });
+const base = (cost) => ({ shop: true, cost: Math.round(cost * 1.5) }); // costs are 1.5x the original tuning
 
 export const pieces = {};
 const add = (d) => { pieces[d.id] = d; };
@@ -280,7 +280,7 @@ pieces.wellspring.mana = 0;
 // ---- footprints: pieces can cover several hexes (offsets from the anchor, rotate with the piece) ----
 const LINE2 = [[0, 0], [1, 0]], LINE3 = [[0, 0], [1, 0], [2, 0]], TRI = [[0, 0], [1, 0], [0, 1]], RHOMB = [[0, 0], [1, 0], [0, 1], [1, 1]];
 const SHAPES = { barricade: LINE2, spike_wall: LINE2, iron_gate: LINE3, razor_gate: LINE3, ballista: LINE2, minefield: TRI, inferno_field: RHOMB, storm_pit: TRI,
-  sarissa: LINE2, dragoon_lance: LINE2, juggernaut: LINE2, sanctuary: TRI, aegis_nexus: TRI, seraph_bastion: TRI, world_ender: TRI, steam_vent: LINE2 };
+  sarissa: LINE2, thornwall: LINE2, dragoon_lance: LINE2, juggernaut: LINE2, sanctuary: TRI, aegis_nexus: TRI, seraph_bastion: TRI, world_ender: TRI, steam_vent: LINE2 };
 for (const [id, sh] of Object.entries(SHAPES)) pieces[id].shape = sh;
 pieces.barricade.stats.hp = 150;
 pieces.barricade.desc = 'Cheap solid wall that spans 2 hexes. Enemies must chew through it or walk around.';
