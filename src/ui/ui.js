@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=f5e6b8b';
-import { RARITIES, GOLD } from '../sim/sim.js?v=f5e6b8b';
+import * as H from '../sim/hex.js?v=7cca109';
+import { RARITIES, GOLD } from '../sim/sim.js?v=7cca109';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -416,7 +416,6 @@ export class UI {
     const mark = (q, r, color) => { const k = H.key(q, r); if (!seen.has(k)) { seen.add(k); hl.push({ q, r, color }); } };
     const tethers = [];
     const plan = g.planCombos();
-    for (const c of plan) for (const u of c.uids) { const l = this.layoutOf(u); if (l) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0xffd34d); }
     for (const c of plan.blocked) for (const u of c.uids) { const l = this.layoutOf(u); if (l) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0xff7755); }
     // subject of tethers: the piece being dragged / tapped, wherever it is (or would land)
     let subj = null; // {id, uid, x, z}
@@ -456,6 +455,8 @@ export class UI {
       if (tethers.length > 24) tethers.length = 24;
     }
     if (this.tagHl) { if (this.tagHl.until < performance.now()) { this.tagHl = null; } else for (const l of this.meta.layout) if (this.pdef(l.id)?.tags?.includes(this.tagHl.tag)) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0x59ffd0); }
+    // pieces already set to fuse after the fight: a faint gold thread between them (no pulsing cells)
+    for (const c of plan) { if (subj && c.uids.includes(subj.uid)) continue; const ps = c.uids.map((u) => g.run.pieces.find((x) => x.uid === u)).filter(Boolean); for (let i = 1; i < ps.length && tethers.length < 24; i++) tethers.push({ ax: ps[0].x, az: ps[0].z, bx: ps[i].x, bz: ps[i].z, color: 0xffd34d, strong: true, faint: true }); }
     sc.setTethers?.(tethers);
     // ★ spaces: shown only for the held / tapped piece; a star flashes briefly when a piece lands on a space it benefits from
     const stars = new Map(); const addStars = (list, fl) => { for (const c of list) { const k = H.key(c.q, c.r); if (!stars.has(k) || fl) stars.set(k, { q: c.q, r: c.r, flash: !!fl }); } };

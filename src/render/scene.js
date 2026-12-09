@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=f5e6b8b';
-import { FX } from './fx.js?v=f5e6b8b';
-import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=f5e6b8b';
-import { installCombined } from './pieceModels.js?v=f5e6b8b';
+import * as H from '../sim/hex.js?v=7cca109';
+import { FX } from './fx.js?v=7cca109';
+import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=7cca109';
+import { installCombined } from './pieceModels.js?v=7cca109';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -54,6 +54,12 @@ class RangeViz {
   hide() { this.group.visible = false; }
 }
 
+let _soft = null;
+function softTex() {
+  if (_soft) return _soft; const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  _soft = new THREE.CanvasTexture(c); return _soft;
+}
 /** Faint arcing magical tethers between world points: pooled lines + travelling motes, smooth fade in/out. */
 const TETH_N = 24, TETH_SEG = 20;
 class Tethers {
@@ -63,7 +69,8 @@ class Tethers {
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((TETH_SEG + 1) * 3), 3));
       const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
       const line = new THREE.Line(geo, mat); line.frustumCulled = false; line.visible = false; line.renderOrder = 4; this.group.add(line);
-      this.slots.push({ line, geo, mat, used: false, key: '', ax: 0, az: 0, bx: 0, bz: 0, strong: false, alpha: 0, target: 0, phase: i * 1.7, mk: 0, r: 1, g: 1, b: 1 });
+      const pmat = new THREE.PointsMaterial({ map: softTex(), size: 0.5, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, sizeAttenuation: true }); const glow = new THREE.Points(geo, pmat); glow.frustumCulled = false; glow.renderOrder = 4; line.add(glow);
+      this.slots.push({ line, geo, mat, pmat, glow, used: false, key: '', ax: 0, az: 0, bx: 0, bz: 0, strong: false, alpha: 0, target: 0, phase: i * 1.7, mk: 0, r: 1, g: 1, b: 1 });
     }
     this.motes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), TETH_N * 2);
     this.motes.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TETH_N * 6), 3); this.motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -71,7 +78,7 @@ class Tethers {
   }
   set(list) {
     const n = Math.min(list.length, TETH_N); let h = n;
-    for (let i = 0; i < n; i++) { const t = list[i]; h = (h * 31 + Math.round(t.ax * 100)) % 1000003; h = (h * 31 + Math.round(t.az * 100)) % 1000003; h = (h * 31 + Math.round(t.bx * 100)) % 1000003; h = (h * 31 + Math.round(t.bz * 100)) % 1000003; h = (h * 31 + (t.color | 0) % 65521 + (t.strong ? 7 : 0)) % 1000003; }
+    for (let i = 0; i < n; i++) { const t = list[i]; h = (h * 31 + Math.round(t.ax * 100)) % 1000003; h = (h * 31 + Math.round(t.az * 100)) % 1000003; h = (h * 31 + Math.round(t.bx * 100)) % 1000003; h = (h * 31 + Math.round(t.bz * 100)) % 1000003; h = (h * 31 + (t.color | 0) % 65521 + (t.strong ? 7 : 0) + (t.faint ? 3 : 0)) % 1000003; }
     if (h === this.sig) return; this.sig = h;
     const st = ++this.stamp, S = this.slots; for (const s of S) s.target = 0;
     const keys = [];
@@ -88,18 +95,18 @@ class Tethers {
       s.geo.attributes.position.needsUpdate = true; s.line.visible = true;
     }
   }
-  _style(s, t) { s.strong = !!t.strong; s.mat.color.set(t.color ?? 0xffffff); s.r = s.mat.color.r; s.g = s.mat.color.g; s.b = s.mat.color.b; }
+  _style(s, t) { s.faint = !!t.faint; s.pmat.color.set(t.color ?? 0xffffff); s.strong = !!t.strong; s.mat.color.set(t.color ?? 0xffffff); s.r = s.mat.color.r; s.g = s.mat.color.g; s.b = s.mat.color.b; }
   update(dt, T) {
     const k = 1 - Math.exp(-dt * 5); let m = 0; const col = this.motes.instanceColor.array, y0 = 0.45;
     for (const s of this.slots) {
       if (!s.used) continue;
       s.alpha += (s.target - s.alpha) * k;
-      if (s.target === 0 && s.alpha < 0.01) { s.used = false; s.line.visible = false; s.key = ''; continue; }
+      if (s.target === 0 && s.alpha < 0.01) { s.used = false; s.line.visible = false; s.pmat.opacity = 0; s.key = ''; continue; }
       const pulse = 0.8 + 0.2 * Math.sin(T * 2.6 + s.phase), base = s.strong ? 0.75 : 0.45;
-      s.mat.opacity = s.alpha * base * pulse;
+      const f = s.faint ? 0.8 : 1; s.mat.opacity = s.alpha * base * pulse * 0.35 * f; s.pmat.opacity = s.alpha * base * 0.6 * f;
       for (let j = 0; j < 2; j++) {
         const u = (T * (s.strong ? 0.5 : 0.35) + s.phase + j * 0.5) % 1, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
-        const sz = (s.strong ? 0.075 : 0.055) * (0.6 + 0.4 * Math.sin(u * Math.PI)), fade = s.alpha * Math.sin(u * Math.PI) * (s.strong ? 1 : 0.75);
+        const sz = (s.strong ? 0.075 : 0.055) * (0.6 + 0.4 * Math.sin(u * Math.PI)), fade = s.alpha * Math.sin(u * Math.PI) * (s.strong ? 1 : 0.75) * (s.faint ? 0.35 : 1);
         _o.position.set(a * s.ax + b * (s.ax + s.bx) / 2 + c * s.bx, (a + c) * y0 + b * (y0 + 1.2), a * s.az + b * (s.az + s.bz) / 2 + c * s.bz); _o.rotation.set(0, 0, 0); _o.scale.setScalar(sz); _o.updateMatrix();
         this.motes.setMatrixAt(m, _o.matrix); col[m * 3] = s.r * fade; col[m * 3 + 1] = s.g * fade; col[m * 3 + 2] = s.b * fade; m++;
       }

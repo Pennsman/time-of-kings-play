@@ -1,5 +1,5 @@
 // Distinct silhouettes for the base pieces plus tag-driven decorations for combined pieces.
-import { PIECE_MODELS, PIECE_TOP, genericPiece, tint, TIER_COL } from './models.js?v=f5e6b8b';
+import { PIECE_MODELS, PIECE_TOP, genericPiece, tint, TIER_COL } from './models.js?v=7cca109';
 
 const V = (def) => def.vis || {};
 const Y0 = 0.12;

@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=f5e6b8b';
-import * as H from './hex.js?v=f5e6b8b';
+import { makeRng } from './rng.js?v=7cca109';
+import * as H from './hex.js?v=7cca109';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
