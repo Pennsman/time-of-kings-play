@@ -1,10 +1,10 @@
-import { pieces } from './pieces.js?v=6e6af37';
-import { enemies as baseEnemies } from './enemies.js?v=6e6af37';
-import { recipes } from './recipes.js?v=6e6af37';
-import { buildTimeline } from './waves.js?v=6e6af37';
-import { kings } from './kings.js?v=6e6af37';
-import { relics } from './relics.js?v=6e6af37';
-import { boons } from './boons.js?v=6e6af37';
+import { pieces } from './pieces.js?v=ff41514';
+import { enemies as baseEnemies } from './enemies.js?v=ff41514';
+import { recipes } from './recipes.js?v=ff41514';
+import { buildTimeline } from './waves.js?v=ff41514';
+import { kings } from './kings.js?v=ff41514';
+import { relics } from './relics.js?v=ff41514';
+import { boons } from './boons.js?v=ff41514';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.0, dmg: 0.85, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);
@@ -30,4 +30,13 @@ function withOpening(tl) {
   const opening = [-0.25, 0, 0.25, 0.5].map((o, i) => ({ t: 0, id: 'raider', ang: base + o, dist: 6.5 + (i % 2) * 0.8, hpMul: 1 }));
   return [...opening, ...tl];
 }
-export const data = { pieces, enemies, recipes, kings, relics, boons, timeline: withOpening(dense(buildTimeline())) };
+// Kill gold is normalised per 5 s window of the timeline: enemy count and bounty both climb, but the gold a window can pay grows only gently
+// (WIN_GOLD = base + step * windowIndex), split between its enemies by their bounties. Each slot's `gold` is a float; the sim carries fractions.
+export const WIN_GOLD = { base: 20, step: 5, win: 5 };
+function priceSlots(tl) {
+  const wins = new Map();
+  for (const s of tl) { const w = Math.floor(s.t / WIN_GOLD.win); const raw = enemies[s.id]?.bounty ?? 1; s.w = w; s.raw = raw; wins.set(w, (wins.get(w) || 0) + raw); }
+  for (const s of tl) { s.gold = (WIN_GOLD.base + WIN_GOLD.step * s.w) * s.raw / wins.get(s.w); }
+  return tl;
+}
+export const data = { pieces, enemies, recipes, kings, relics, boons, timeline: priceSlots(withOpening(dense(buildTimeline()))) };

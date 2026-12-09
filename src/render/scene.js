@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=6e6af37';
-import { FX } from './fx.js?v=6e6af37';
-import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=6e6af37';
-import { installCombined } from './pieceModels.js?v=6e6af37';
+import * as H from '../sim/hex.js?v=ff41514';
+import { FX } from './fx.js?v=ff41514';
+import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=ff41514';
+import { installCombined } from './pieceModels.js?v=ff41514';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -172,10 +172,16 @@ export class Scene3D {
     const tg = new THREE.CylinderGeometry(0.93, 0.98, 0.4, 6); tg.deleteAttribute('uv');
     this.tiles = new THREE.InstancedMesh(tg, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0.05, flatShading: true }), cells.length);
     const tones = [0x6d6a80, 0x77748c, 0x646178];
+    this.tileCells = cells; this.tileBase = [];
     cells.forEach((c, i) => {
       _o.position.set(H.cellX(c.q, c.r), -0.2, H.cellZ(c.q, c.r)); _o.rotation.set(0, 0, 0); _o.scale.set(1, 1, 1); _o.updateMatrix(); this.tiles.setMatrixAt(i, _o.matrix);
-      const d = H.hexDist(c.q, c.r), edge = d === 4 ? 0.78 : 1; _c.set(tones[((c.q - c.r) % 3 + 3) % 3]).multiplyScalar(edge); this.tiles.setColorAt(i, _c);
+      const d = H.hexDist(c.q, c.r), edge = d === 4 ? 0.78 : 1; this.tileBase.push(new THREE.Color(tones[((c.q - c.r) % 3 + 3) % 3]).multiplyScalar(edge)); this.tiles.setColorAt(i, this.tileBase[i]);
     });
+    // tiles you can buy get a faint gold rim; the one you tapped glows until you tap it again
+    this.buyRings = new THREE.InstancedMesh(hexRingGeo(0.8, 0.95), FILL(0xffd34d, 0.4, { blending: THREE.AdditiveBlending }), cells.length); this.buyRings.count = 0; this.buyRings.frustumCulled = false; this.buyRings.renderOrder = 1; sc.add(this.buyRings);
+    this.pendRing = new THREE.Mesh(hexRingGeo(0.74, 0.97), FILL(0xffe27a, 0.95, { blending: THREE.AdditiveBlending })); this.pendFill = new THREE.Mesh(hexFillGeo(0.95), FILL(0xffd34d, 0.22));
+    for (const m of [this.pendRing, this.pendFill]) { m.visible = false; m.position.y = 0.03; m.renderOrder = 2; sc.add(m); }
+    this.pendingTile = null; this._tsig = '';
     this.tiles.receiveShadow = true; sc.add(this.tiles);
     // king platform
     const plat = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.0, 0.5, 6), new THREE.MeshStandardMaterial({ color: 0x9a7a3a, roughness: 0.5, metalness: 0.5, emissive: 0x4a3010, flatShading: true }));
@@ -327,6 +333,23 @@ export class Scene3D {
   }
   /** list = [{ax,az,bx,bz,color,strong}] world coords (y up). Call every frame; cheap if unchanged. */
   setTethers(list) { this.tethers.set(list || []); }
+  /** The tile the player tapped once and may confirm to buy (or null). */
+  setPendingTile(cell) { this.pendingTile = cell ? { q: cell.q, r: cell.r } : null; }
+  _syncTiles() {
+    const g = this.game, sig = (g.allTiles ? 'a' : '') + (g.meta.tiles?.length || 0) + '|' + (g.editable() ? 1 : 0) + '|' + (g.meta.king ?? '');
+    if (sig !== this._tsig) {
+      this._tsig = sig; let n = 0;
+      this.tileCells.forEach((c, i) => {
+        const own = g.owns(c.q, c.r), buy = !own && g.canBuyTile(c.q, c.r);
+        _c.copy(this.tileBase[i]).multiplyScalar(own ? 1 : buy ? 0.5 : 0.3); this.tiles.setColorAt(i, _c);
+        if (buy && g.editable()) { _o.position.set(H.cellX(c.q, c.r), 0.0, H.cellZ(c.q, c.r)); _o.rotation.set(0, 0, 0); _o.scale.set(1, 1, 1); _o.updateMatrix(); this.buyRings.setMatrixAt(n++, _o.matrix); }
+      });
+      this.tiles.instanceColor.needsUpdate = true; this.buyRings.count = n; this.buyRings.instanceMatrix.needsUpdate = true;
+    }
+    const pc = this.pendingTile, T = this.time, k = 0.6 + 0.4 * Math.sin(T * 6);
+    for (const m of [this.pendRing, this.pendFill]) { m.visible = !!pc; if (pc) m.position.set(H.cellX(pc.q, pc.r), 0.03, H.cellZ(pc.q, pc.r)); }
+    this.pendRing.material.opacity = 0.55 + 0.4 * k;
+  }
   setHover(cell) { this.hover = cell ? { q: cell.q, r: cell.r } : null; }
   setSelected(uid) { this.selected = uid ?? null; }
   setHighlights(list) { this.highlights = list || []; }
@@ -418,11 +441,11 @@ export class Scene3D {
       }
       const u = g.userData, num = ((l.q + 10) * 31 + (l.r + 10)) * 8 + l.rot;
       if (num !== u.num) { u.num = num; u.info = this._cellInfo(l); this._layoutCells(g); }
-      const tx = u.info.cx, tz = u.info.cz, k = 1 - Math.exp(-dt * 16);
+      const tx = u.info.cx + (vp?.ox || 0), tz = u.info.cz + (vp?.oz || 0), k = 1 - Math.exp(-dt * (vp && (vp.ox || vp.oz) ? 10 : 16));
       g.position.x = lerp(g.position.x, tx, k); g.position.z = lerp(g.position.z, tz, k);
       if (Math.abs(g.position.x - tx) < 0.002) g.position.x = tx; if (Math.abs(g.position.z - tz) < 0.002) g.position.z = tz;
       // rotation: shortest path
-      const target = -H.dirAngle(l.rot) + u.yaw0; let cur = u.models[0].rotation.y, d = target - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); const ny = Math.abs(d) < 0.003 ? target : cur + d * k;
+      const target = (vp?.face != null ? -vp.face : -H.dirAngle(l.rot)) + u.yaw0; let cur = u.models[0].rotation.y, d = target - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); const ny = Math.abs(d) < 0.003 ? target : cur + d * k;
       // pop-in
       const age = this.time - u.born; let sc = 1; if (age < 0.4) { const t = age / 0.4, c1 = 2.2; sc = 1 + c1 * Math.pow(t - 1, 3) + (c1 - 1) * Math.pow(t - 1, 2); sc = Math.max(0.05, sc); }
       // hit pulse
@@ -628,7 +651,7 @@ export class Scene3D {
     this._look(rk, dt); this._updateCamera(dt);
     this.bars.length = 0;
     this._syncPieces(view, rk, dt); this._syncEnemies(view, dt); this._syncProjs(view, dt); this._syncKing(view, dt);
-    this._syncOverlays(dt); if (this.menu) this.bars.length = 0; this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
+    this._syncTiles(); this._syncOverlays(dt); if (this.menu) this.bars.length = 0; this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
     this.sky.position.copy(this.cam.position);
     this.renderer.render(this.scene, this.cam);
   }

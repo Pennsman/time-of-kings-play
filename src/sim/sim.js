@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=6e6af37';
-import * as H from './hex.js?v=6e6af37';
+import { makeRng } from './rng.js?v=ff41514';
+import * as H from './hex.js?v=ff41514';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -8,12 +8,14 @@ export const SPAWN_DIST = 15;
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 export const BASE_MANA = 20;
 // economy: gold comes from kills and a flat clear bonus (no income for merely surviving). Kills after the hourglass is charged pay less.
-export const GOLD = { start: 110, kill: 1.5, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 8 };
+export const GOLD = { start: 110, kill: 1, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 8 };
 // Gold: an enemy (one slot in the wave timeline) pays its bounty only the FIRST time it is killed in a run (repeat kills pay GOLD.repeat of it).
 // The round-clear bonus is a flat, steadily growing amount: bonusBase + bonusPer * round (round 1 = 20, round 2 = 22, ...).
 export const targetFor = (round) => Math.min(MAX_T, 10 + 5 * (round - 1));
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const PIECE_R = 0.72;
+/** Melee heroes patrol a zone around their tile: they walk out to an enemy inside it, and walk home when it is clear. */
+export const LEASH = { zone: 2.6, maxRange: 2.6, speed: 3.4, aggro: 2.5 };
 /** rotate an axial offset by k sixth-turns (clockwise on screen, matches DIRS order) */
 export const rotOff = (o, k) => { let [q, r] = o; for (let i = 0; i < ((k % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return [q, r]; };
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return Math.abs(d); };
@@ -36,12 +38,13 @@ export class Game {
     for (let i = 0; i < 8; i++) for (const r of data.recipes) { const o = data.pieces[r.out]; if (o && r.ins.every(x => data.pieces[x]?.rarity != null)) o.rarity = Math.min(5, Math.max(...r.ins.map(x => data.pieces[x].rarity)) + 1); }
     this.kings = data.kings || {}; this.relics = data.relics || {}; this.boons = data.boons || {};
     this._mods = {}; this._tagMods = {}; this._king = null; this._owners = []; this._relics = []; this._boons = []; this._fd = 0;
+    this.allTiles = !!opts.allTiles; // tests / sandboxes: the whole board is unlocked
     this.meta = this.freshMeta(opts.gold ?? GOLD.start, { round: 1, t: 0, runs: 1 });
     this.events = [];
     this.newRun();
     this.rollShop(true);
   }
-  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {} }; }
+  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {}, carry: 0, tiles: [] }; }
   /** True while a king must be chosen (king data exists but meta.king is null). */
   needKing() { return this.meta.king == null && Object.keys(this.kings).length > 0; }
   /** Edits (buy, place, move, rotate, upgrade, sell) are only possible before the fight starts, with no king-select or offer pending. */
@@ -121,7 +124,7 @@ export class Game {
     const dy = this.run.dyn; return base * lv * (1 + (p.buffs[name] || 0) + (dy && (name === 'dmg' || name === 'rate' || name === 'range') ? (dy[name] || 0) : 0));
   }
   inArc(p, x, z, arcDeg) {
-    if (!arcDeg || arcDeg >= 360) return true;
+    if (!arcDeg || arcDeg >= 360 || p.mobile) return true;
     return angDiff(H.dirAngle(p.rot), Math.atan2(z - p.z, x - p.x)) <= (arcDeg * Math.PI / 360) + 1e-6;
   }
   enemiesNear(x, z, r) { const out = []; for (const e of this.run.enemies) { if (e.dead) continue; const dx = e.x - x, dz = e.z - z; if (dx * dx + dz * dz <= (r + e.radius) ** 2) out.push(e); } return out; }
@@ -166,7 +169,8 @@ export class Game {
   killEnemy(e, src) {
     if (e.dead) return; e.dead = true;
     const paid = this.meta.paid || (this.meta.paid = {}), first = e.slot != null && !paid[e.slot]; if (first) paid[e.slot] = 1;
-    const b = e.slot == null ? 0 : Math.max(first ? 1 : 0, Math.round((e.def.bounty ?? 1) * (first ? 1 : GOLD.repeat) * (this.run.t >= this.target() ? GOLD.late : GOLD.kill) * (1 + this.mod('goldKill'))));
+    let b = 0;
+    if (e.slot != null && first) { const raw = e.gold * (this.run.t >= this.target() ? GOLD.late : 1) * (1 + this.mod('goldKill')) + (this.meta.carry || 0); b = Math.floor(raw); this.meta.carry = raw - b; }
     this.run.loot += b; this.run.kills++; this.meta.gold += b; this.meta.totalKills++;
     this.emit({ type: 'die', x: e.x, z: e.z, def: e.defId, color: e.def.vis?.color, big: (e.def.tier || 1) >= 6 });
     if (e.def.onDeath) e.def.onDeath(this, e);
@@ -207,10 +211,20 @@ export class Game {
   cellsOf(l) { return this.footprint(l.id, l.q, l.r, l.rot); }
   occMap() { const m = new Map(); for (const l of this.meta.layout) for (const c of this.cellsOf(l)) m.set(H.key(c.q, c.r), l); return m; }
   inLayout(q, r) { for (const l of this.meta.layout) for (const c of this.cellsOf(l)) if (c.q === q && c.r === r) return l; return undefined; }
-  cellFree(q, r) { return H.inBoard(q, r) && !(q === 0 && r === 0) && !this.inLayout(q, r); }
+  /** Tiles: the six next to the king are free; every other tile is bought (10, 12, 14... gold) next to a tile you already own. */
+  owns(q, r) { if (this.allTiles) return H.hexDist(q, r) <= H.BOARD_R; if (H.hexDist(q, r) > H.BOARD_R) return false; if (H.hexDist(q, r) <= 1) return true; const t = this.meta.tiles; return !!t && t.includes(H.key(q, r)); }
+  tileCost() { return 10 + 2 * (this.meta.tiles?.length || 0); }
+  canBuyTile(q, r) { if (this.owns(q, r) || H.hexDist(q, r) > H.BOARD_R) return false; for (const [dq, dr] of H.DIRS) if (this.owns(q + dq, r + dr)) return true; return false; }
+  buyTile(q, r) {
+    this.err = ''; if (!this.editable()) { this.err = 'Locked during the fight'; return false; }
+    if (!this.canBuyTile(q, r)) { this.err = 'Tiles must touch ground you own'; return false; }
+    const c = this.tileCost(); if (this.meta.gold < c) { this.err = `A tile costs ${c} gold`; return false; }
+    this.meta.gold -= c; (this.meta.tiles ||= []).push(H.key(q, r)); this.recompute(); return true;
+  }
+  cellFree(q, r) { return this.owns(q, r) && !(q === 0 && r === 0) && !this.inLayout(q, r); }
   /** Can a piece of type id sit at anchor (q,r) facing rot? (ignoring the piece exceptUid, e.g. itself) */
   footprintFree(id, q, r, rot, exceptUid, occ = this.occMap()) {
-    for (const c of this.footprint(id, q, r, rot)) { if (!H.inBoard(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid) return false; }
+    for (const c of this.footprint(id, q, r, rot)) { if (!this.owns(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid) return false; }
     return true;
   }
   priceOf(id) { const c = this.data.pieces[id]?.cost ?? 10, cm = this.mod('costMul'); return cm ? Math.max(1, Math.round(c * (1 + cm))) : c; }
@@ -240,7 +254,7 @@ export class Game {
   /** Best anchor+rotation for a new piece of type id near world point (gx,gz) (default: next to the king). Tries the outward facing first. */
   autoCell(gx = 0, gz = 0, id = null) {
     const occ = this.occMap(); let best = null, bd = 1e9;
-    for (const c of H.allCells()) {
+    for (const c of H.allCells()) { if (!this.owns(c.q, c.r)) continue;
       if (c.q === 0 && c.r === 0) continue; const out = this.outwardRot(c.q, c.r);
       for (const dr of [0, 1, 5, 2, 4, 3]) {
         const rot = (out + dr) % 6; if (!(id ? this.footprintFree(id, c.q, c.r, rot, null, occ) : !occ.has(H.key(c.q, c.r)))) continue;
@@ -254,12 +268,12 @@ export class Game {
   affectedCells(id, q, r, rot) {
     const a = this.data.pieces[id]?.adj; if (!a) return [];
     const sides = SIDES[a.to || 'all'], fp = this.footprint(id, q, r, rot), own = new Set(fp.map(c => H.key(c.q, c.r))), out = [], seen = new Set();
-    for (const c of fp) for (const rel of sides) { const [dq, dr] = H.DIRS[(rel + rot) % 6], nq = c.q + dq, nr = c.r + dr, k = H.key(nq, nr); if (own.has(k) || seen.has(k) || !H.inBoard(nq, nr) || (nq === 0 && nr === 0)) continue; seen.add(k); out.push({ q: nq, r: nr }); }
+    for (const c of fp) for (const rel of sides) { const [dq, dr] = H.DIRS[(rel + rot) % 6], nq = c.q + dq, nr = c.r + dr, k = H.key(nq, nr); if (own.has(k) || seen.has(k) || !this.owns(nq, nr) || (nq === 0 && nr === 0)) continue; seen.add(k); out.push({ q: nq, r: nr }); }
     return out;
   }
   /** Where a new piece of type id would land if dropped on anchor (q,r) (tries rotations, outward first), else near world point (gx,gz). null = no room. */
   placementFor(id, q, r, rot, gx, gz) {
-    if (q != null && H.inBoard(q, r)) { const rr = rot ?? this.outwardRot(q, r); for (const dr of rot != null ? [0] : [0, 1, 5, 2, 4, 3]) { const r2 = (rr + dr) % 6; if (this.footprintFree(id, q, r, r2)) return { q, r, rot: r2 }; } }
+    if (q != null && this.owns(q, r)) { const rr = rot ?? this.outwardRot(q, r); for (const dr of rot != null ? [0] : [0, 1, 5, 2, 4, 3]) { const r2 = (rr + dr) % 6; if (this.footprintFree(id, q, r, r2)) return { q, r, rot: r2 }; } }
     return this.autoCell(gx, gz, id);
   }
   /** Buy shop offer i and put it at anchor (q,r) (or the best spot near (gx,gz) if missing/blocked). Returns the layout piece or null (see this.err). */
@@ -277,7 +291,7 @@ export class Game {
   move(uid, q, r) {
     this.err = '';
     if (!this.editable()) return null;
-    const l = this.meta.layout.find(x => x.uid === uid); if (!l || !H.inBoard(q, r) || (q === 0 && r === 0)) return null;
+    const l = this.meta.layout.find(x => x.uid === uid); if (!l || !this.owns(q, r) || (q === 0 && r === 0)) return null;
     const o = this.inLayout(q, r);
     if (o && o !== l && this.cellsOf(o).length === 1 && this.cellsOf(l).length === 1) { o.q = l.q; o.r = l.r; l.q = q; l.r = r; this.recompute(); return l; }
     if (!this.footprintFree(l.id, q, r, l.rot, l.uid)) { this.err = 'Not enough room there'; return null; }
@@ -296,9 +310,9 @@ export class Game {
   /** Where the fused piece `out` of the ingredient pieces `group` would sit. Needs room: its footprint must fit on the old footprints plus free cells. */
   fitFusion(group, out, occ) {
     const l = group[0], U = new Set(group.flatMap(g => this.cellsOf(g)).map(c => H.key(c.q, c.r)));
-    const ok = (c) => H.inBoard(c.q, c.r) && !(c.q === 0 && c.r === 0) && (!occ.has(H.key(c.q, c.r)) || U.has(H.key(c.q, c.r)));
+    const ok = (c) => this.owns(c.q, c.r) && !(c.q === 0 && c.r === 0) && (!occ.has(H.key(c.q, c.r)) || U.has(H.key(c.q, c.r)));
     let best = null, bs = -1e9;
-    for (let k = 0; k < 6; k++) for (const a of H.allCells()) {
+    for (let k = 0; k < 6; k++) for (const a of H.allCells().filter(c => this.owns(c.q, c.r))) {
       const rot = (l.rot + k) % 6, fp = this.footprint(out, a.q, a.r, rot); if (!fp.every(ok)) continue;
       const sc = fp.filter(c => U.has(H.key(c.q, c.r))).length * 10 - k * 2 - Math.hypot(a.q - l.q, a.r - l.r) * 0.5;
       if (sc > bs) { bs = sc; best = { q: a.q, r: a.r, rot }; }
@@ -363,6 +377,9 @@ export class Game {
       if (fresh) p = { uid: l.uid, cd: 0, mem: {}, hitT: -9, dead: false, hp: 1 };
       const cells = this.cellsOf(l).map(c => ({ q: c.q, r: c.r, x: H.cellX(c.q, c.r), z: H.cellZ(c.q, c.r) }));
       Object.assign(p, { id: l.id, def, q: l.q, r: l.r, rot: l.rot, lvl: l.lvl, cells, x: cells.reduce((a, c) => a + c.x, 0) / cells.length, z: cells.reduce((a, c) => a + c.z, 0) / cells.length, buffs: {}, nbrs: [], ring1: cells.some(c => H.hexDist(c.q, c.r) === 1), solid: !!def.solid });
+      const ox = fresh ? 0 : (p.ox || 0), oz = fresh ? 0 : (p.oz || 0); p.hx = p.x; p.hz = p.z; p.ox = ox; p.oz = oz;
+      if (ox || oz) { for (const c of p.cells) { c.x += ox; c.z += oz; } p.x += ox; p.z += oz; }
+      p.mobile = def.attack?.type === 'melee' && (def.stats?.range ?? 9) <= LEASH.maxRange;
       p._fresh = fresh; pieces.push(p);
     }
     const at = new Map(); for (const p of pieces) for (const c of p.cells) at.set(H.key(c.q, c.r), p);
@@ -406,7 +423,7 @@ export class Game {
   chooseKing(id) {
     const m = this.meta, d = this.kings[id]; this.err = '';
     if (m.king != null || !d || (d.unlock || 0) > (m.best.round || 1)) { this.err = 'Cannot choose that king'; return false; }
-    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.won = false;
+    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.carry = 0; m.tiles = []; m.won = false;
     this.rebuildOwners();
     for (const sp of d.start || []) {
       if (!this.data.pieces[sp.id]) continue; let spot = { q: sp.q, r: sp.r, rot: sp.rot || 0 };
@@ -449,12 +466,14 @@ export class Game {
     m = { ...m }; if (m.bench?.length) { m.gold = (m.gold || 0) + m.bench.reduce((a, b) => a + Math.floor(b.inv * 0.7), 0); } m.bench = [];
     this.meta = Object.assign(this.freshMeta(GOLD.start, { round: 1, t: 0, runs: 1 }), m);
     const M = this.meta; if (!this.kings[M.king]) M.king = null;
+    if (!Array.isArray(m.tiles)) { M.tiles = []; for (const l of M.layout || []) for (const c of this.cellsOf(l)) if (H.hexDist(c.q, c.r) > 1 && H.hexDist(c.q, c.r) <= H.BOARD_R && !M.tiles.includes(H.key(c.q, c.r))) M.tiles.push(H.key(c.q, c.r)); } // old saves keep the ground they built on
+    M.tiles = M.tiles.filter(k => typeof k === 'string');
     M.relics = (Array.isArray(M.relics) ? M.relics : []).filter((r, i, a) => r && this.relics[r.id] && a.findIndex(x => x.id === r.id) === i).map(r => ({ id: r.id }));
     M.boons = (Array.isArray(M.boons) ? M.boons : []).filter((b, i, a) => b && this.boons[b.id] && a.findIndex(x => x.id === b.id) === i).map(b => ({ id: b.id, lvl: Math.max(1, Math.min(this.boons[b.id].maxLvl ?? 3, b.lvl | 0 || 1)) }));
     if (M.offer) { const src = M.offer.type === 'relic' ? this.relics : this.boons; const ch = (M.offer.choices || []).filter(id => src[id]); M.offer = (M.offer.type === 'relic' || M.offer.type === 'boon') && ch.length && M.king != null ? { type: M.offer.type, choices: ch, rerolled: !!M.offer.rerolled, round: M.offer.round ?? M.round } : null; }
     // drop pieces whose footprint no longer fits (older saves / changed shapes): refund 70%
     const occ = new Map(), keep = [];
-    for (const l of this.meta.layout) { if (!this.data.pieces[l.id]) continue; const fp = this.cellsOf(l); if (fp.every(c => H.inBoard(c.q, c.r) && !(c.q === 0 && c.r === 0) && !occ.has(H.key(c.q, c.r)))) { for (const c of fp) occ.set(H.key(c.q, c.r), 1); keep.push(l); } else this.meta.gold += Math.floor(l.inv * 0.7); }
+    for (const l of this.meta.layout) { if (!this.data.pieces[l.id]) continue; const fp = this.cellsOf(l); if (fp.every(c => this.owns(c.q, c.r) && !(c.q === 0 && c.r === 0) && !occ.has(H.key(c.q, c.r)))) { for (const c of fp) occ.set(H.key(c.q, c.r), 1); keep.push(l); } else this.meta.gold += Math.floor(l.inv * 0.7); }
     this.meta.layout = keep; this.newRun();
   }
 
@@ -516,17 +535,29 @@ export class Game {
   }
   spawn(s, slot) {
     const def = this.data.enemies[s.id]; if (!def) return; const run = this.run; const a = s.ang + run.rng.range(-0.08, 0.08);
-    const e = { id: run.nextId++, slot, defId: s.id, def, x: Math.cos(a) * (s.dist || SPAWN_DIST), z: Math.sin(a) * (s.dist || SPAWN_DIST), hp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), maxHp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, poison: 0, poisonUntil: 0, bleed: 0, bleedUntil: 0, weak: 0, weakUntil: 0, curseUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
+    const e = { id: run.nextId++, slot, defId: s.id, def, x: Math.cos(a) * (s.dist || SPAWN_DIST), z: Math.sin(a) * (s.dist || SPAWN_DIST), gold: s.gold ?? def.bounty ?? 1, hp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), maxHp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, poison: 0, poisonUntil: 0, bleed: 0, bleedUntil: 0, weak: 0, weakUntil: 0, curseUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
     if (def.onSpawn) def.onSpawn(this, e); run.enemies.push(e);
   }
   frame() {
     const r = this.run;
     const t = r.t;
-    return { t: r.t, souls: this.souls, gold: this.meta.gold, mana: r.mana, maxMana: r.maxMana, king: { hp: r.king.hp, maxHp: r.king.maxHp, shield: r.king.shield }, enemies: r.enemies.map(e => ({ id: e.id, def: e.defId, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, face: e.face, poison: e.poisonUntil > t ? e.poison : 0, bleed: e.bleedUntil > t ? e.bleed : 0, burn: e.burnUntil > t, curse: e.curseUntil > t, weak: e.weakUntil > t, slow: e.slowUntil > t, stun: e.stunUntil > t })), pieces: r.pieces.map(p => ({ uid: p.uid, hp: p.hp, maxHp: p.maxHp })), projs: r.projs.map(p => ({ x: p.x, z: p.z, color: p.color, kind: p.kind, side: p.side })) };
+    return { t: r.t, souls: this.souls, gold: this.meta.gold, mana: r.mana, maxMana: r.maxMana, king: { hp: r.king.hp, maxHp: r.king.maxHp, shield: r.king.shield }, enemies: r.enemies.map(e => ({ id: e.id, def: e.defId, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, face: e.face, poison: e.poisonUntil > t ? e.poison : 0, bleed: e.bleedUntil > t ? e.bleed : 0, burn: e.burnUntil > t, curse: e.curseUntil > t, weak: e.weakUntil > t, slow: e.slowUntil > t, stun: e.stunUntil > t })), pieces: r.pieces.map(p => ({ uid: p.uid, hp: p.hp, maxHp: p.maxHp, ox: p.ox || 0, oz: p.oz || 0, face: p.face })), projs: r.projs.map(p => ({ x: p.x, z: p.z, color: p.color, kind: p.kind, side: p.side })) };
   }
 
+  /** Mobile melee: step toward the nearest enemy inside the leash zone (or home when none). */
+  meleeMove(p) {
+    let tgt = null, bd = 1e9; const A = p.def.attack, reach = Math.max(0.6, (this.stat(p, 'range') || 1.5) * 0.7);
+    for (const e of this.run.enemies) { if (e.dead || (A.ground && e.fly)) continue; const dh = Math.hypot(e.x - p.hx, e.z - p.hz) - e.radius; if (dh > LEASH.zone) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; tgt = e; } }
+    let gx = p.hx, gz = p.hz, stop = 0.05;
+    if (tgt) { gx = tgt.x; gz = tgt.z; stop = reach + tgt.radius; }
+    const dx = gx - p.x, dz = gz - p.z, d = Math.hypot(dx, dz); if (d <= stop) { if (!tgt) p.face = undefined; return; }
+    const st = Math.min(d - stop, LEASH.speed * DT); let nx = p.x + dx / d * st, nz = p.z + dz / d * st;
+    const kd = Math.hypot(nx, nz); if (kd < 1.15) { nx *= 1.15 / (kd || 1); nz *= 1.15 / (kd || 1); }
+    const mx = nx - p.x, mz = nz - p.z; if (!mx && !mz) return;
+    p.x = nx; p.z = nz; p.ox = p.x - p.hx; p.oz = p.z - p.hz; for (const c of p.cells) { c.x += mx; c.z += mz; } p.face = Math.atan2(dz, dx);
+  }
   tickPiece(p) {
-    const def = p.def;
+    const def = p.def; if (p.mobile) this.meleeMove(p);
     if (def.kind === 'hero' || def.attack) this.heroAct(p, def);
     if (def.act) def.act(this, p, DT);
   }
@@ -577,8 +608,18 @@ export class Game {
     // melee-style: dash / flyer / melee
     const ignore = ai === 'dash' || ai === 'flyer' || def.ignoreSolid;
     if (dk <= reachK) { if (e.cd <= 0) { e.cd = 1 / (def.rate || 1); this.damageKing(def.dmg, e); if (def.suicide) { e.dead = true; this.emit({ type: 'boom', x: e.x, z: e.z, r: 1.5, color: def.vis?.color }); } } return; }
+    // pieces in the way (or just near) draw melee-style enemies in: they stop and fight them instead of running past to the king
+    const aggro = def.aggro ?? (ai === 'dash' ? 1.5 : ai === 'flyer' ? 1.8 : 2.8);
+    let pt = null, pgap = aggro, pc = null;
+    if (aggro > 0) for (const p of run.pieces) { if (p.dead || p.def.tags?.includes("trap")) continue; for (const c of p.cells) { const gap = Math.hypot(c.x - e.x, c.z - e.z) - PIECE_R - e.radius; if (gap < pgap) { pgap = gap; pt = p; pc = c; } } }
+    const strike = (target) => { e.cd = 1 / (def.rate || 1); this.damagePiece(target, def.dmg * (def.vsPieces ?? 1), e); if (def.splash) for (const q of this.piecesNear(target.x, target.z, def.splash)) if (q !== target) this.damagePiece(q, def.dmg * 0.5, e); if (def.suicide) { e.dead = true; this.emit({ type: 'boom', x: e.x, z: e.z, r: def.splash || 1.5, color: def.vis?.color }); } };
+    if (pt) {
+      const pa = Math.atan2(pc.z - e.z, pc.x - e.x); e.face = pa;
+      if (pgap <= 0.3) { if (e.cd <= 0) strike(pt); return; }
+      const bl = this.moveEnemy(e, pa, def.speed * speedMul, ignore); if (bl && e.cd <= 0) strike(bl); return;
+    }
     const blocker = this.moveEnemy(e, ang, def.speed * speedMul, ignore);
-    if (blocker && e.cd <= 0) { e.cd = 1 / (def.rate || 1); this.damagePiece(blocker, def.dmg * (def.vsPieces ?? 1), e); if (def.splash) for (const q of this.piecesNear(blocker.x, blocker.z, def.splash)) if (q !== blocker) this.damagePiece(q, def.dmg * 0.5, e); if (def.suicide) { e.dead = true; this.emit({ type: 'boom', x: e.x, z: e.z, r: def.splash || 1.5, color: def.vis?.color }); } }
+    if (blocker && e.cd <= 0) strike(blocker);
   }
   /** Move toward heading; slide around solid pieces. Returns the blocking piece if stuck. */
   moveEnemy(e, ang, speed, ignoreSolid) {

@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=6e6af37';
-import { RARITIES, GOLD } from '../sim/sim.js?v=6e6af37';
+import * as H from '../sim/hex.js?v=ff41514';
+import { RARITIES, GOLD } from '../sim/sim.js?v=ff41514';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -210,9 +210,24 @@ export class UI {
     if (!d.moved) {
       const uid = this.scene.pieceAt(e.clientX, e.clientY);
       this.shopSel = null;
+      const pend = this.pendingTile; this.setPendingTile(null);
       if (uid) this.select(uid);
-      else { const c = this.scene.cellAt(e.clientX, e.clientY); const l = c && this.game.inLayout(c.q, c.r); this.select(l ? l.uid : null); }
+      else {
+        const c = this.scene.cellAt(e.clientX, e.clientY); const l = c && this.game.inLayout(c.q, c.r);
+        if (c && !l && !this.game.owns(c.q, c.r)) { this.select(null); this.tapTile(c, pend); }
+        else this.select(l ? l.uid : null);
+      }
     }
+  }
+  setPendingTile(c) { this.pendingTile = c; this.scene.setPendingTile?.(c); }
+  /** Tap a locked tile once to mark it (shows the price), tap it again to buy it. */
+  tapTile(c, pend) {
+    const g = this.game;
+    if (!g.canBuyTile(c.q, c.r)) { this.toast('Expand from tiles you already own', true); return; }
+    if (!this.canEdit()) return this.lockedToast();
+    const cost = g.tileCost();
+    if (pend && pend.q === c.q && pend.r === c.r) { if (g.buyTile(c.q, c.r)) { this.toast(`Tile bought (-${cost} 🪙)`); this.afterEdit(); } else this.toast(g.err || 'Cannot buy', true); return; }
+    this.setPendingTile({ q: c.q, r: c.r }); this.toast(g.meta.gold >= cost ? `New tile: ${cost} 🪙. Tap it again to buy.` : `New tile: ${cost} 🪙 (not enough gold yet)`);
   }
 
   // ------------------------------------------------------------------ actions
@@ -423,7 +438,7 @@ export class UI {
       let id, rot = 0, ownUid = -1, spot = null;
       if (h.src === 'shop') id = this.meta.shop[h.idx]; else { const l = this.layoutOf(h.uid); id = l?.id; rot = l?.rot || 0; ownUid = h.uid; }
       if (id) {
-        const hv = this.hover && H.inBoard(this.hover.q, this.hover.r) && !(this.hover.q === 0 && this.hover.r === 0) ? this.hover : null;
+        const hv = this.hover && g.owns(this.hover.q, this.hover.r) && !(this.hover.q === 0 && this.hover.r === 0) ? this.hover : null;
         const gp = this.pointer && this.overCanvas ? sc.groundPoint?.(this.pointer.x, this.pointer.y) : null;
         let valid = true;
         if (h.src === 'shop') { spot = hv || gp ? g.placementFor(id, hv?.q, hv?.r, undefined, gp?.x, gp?.z) : null; if (spot) rot = spot.rot; }
@@ -614,7 +629,7 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. You can only build <i>before</i> a fight.</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }
