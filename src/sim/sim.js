@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=7cca109';
-import * as H from './hex.js?v=7cca109';
+import { makeRng } from './rng.js?v=6e6af37';
+import * as H from './hex.js?v=6e6af37';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -8,7 +8,9 @@ export const SPAWN_DIST = 15;
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 export const BASE_MANA = 20;
 // economy: gold comes from kills and a flat clear bonus (no income for merely surviving). Kills after the hourglass is charged pay less.
-export const GOLD = { start: 100, kill: 1.0, late: 0.4, bonusBase: 25, bonusPer: 6, reroll: 8 };
+export const GOLD = { start: 110, kill: 1.5, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 8 };
+// Gold: an enemy (one slot in the wave timeline) pays its bounty only the FIRST time it is killed in a run (repeat kills pay GOLD.repeat of it).
+// The round-clear bonus is a flat, steadily growing amount: bonusBase + bonusPer * round (round 1 = 20, round 2 = 22, ...).
 export const targetFor = (round) => Math.min(MAX_T, 10 + 5 * (round - 1));
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const PIECE_R = 0.72;
@@ -39,7 +41,7 @@ export class Game {
     this.newRun();
     this.rollShop(true);
   }
-  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0 }; }
+  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {} }; }
   /** True while a king must be chosen (king data exists but meta.king is null). */
   needKing() { return this.meta.king == null && Object.keys(this.kings).length > 0; }
   /** Edits (buy, place, move, rotate, upgrade, sell) are only possible before the fight starts, with no king-select or offer pending. */
@@ -163,7 +165,8 @@ export class Game {
   }
   killEnemy(e, src) {
     if (e.dead) return; e.dead = true;
-    const b = Math.max(1, Math.round((e.def.bounty ?? 1) * (this.run.t >= this.target() ? GOLD.late : GOLD.kill) * (1 + this.mod('goldKill'))));
+    const paid = this.meta.paid || (this.meta.paid = {}), first = e.slot != null && !paid[e.slot]; if (first) paid[e.slot] = 1;
+    const b = e.slot == null ? 0 : Math.max(first ? 1 : 0, Math.round((e.def.bounty ?? 1) * (first ? 1 : GOLD.repeat) * (this.run.t >= this.target() ? GOLD.late : GOLD.kill) * (1 + this.mod('goldKill'))));
     this.run.loot += b; this.run.kills++; this.meta.gold += b; this.meta.totalKills++;
     this.emit({ type: 'die', x: e.x, z: e.z, def: e.defId, color: e.def.vis?.color, big: (e.def.tier || 1) >= 6 });
     if (e.def.onDeath) e.def.onDeath(this, e);
@@ -403,7 +406,7 @@ export class Game {
   chooseKing(id) {
     const m = this.meta, d = this.kings[id]; this.err = '';
     if (m.king != null || !d || (d.unlock || 0) > (m.best.round || 1)) { this.err = 'Cannot choose that king'; return false; }
-    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.won = false;
+    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.won = false;
     this.rebuildOwners();
     for (const sp of d.start || []) {
       if (!this.data.pieces[sp.id]) continue; let spot = { q: sp.q, r: sp.r, rot: sp.rot || 0 };
@@ -460,7 +463,7 @@ export class Game {
     this.rebuildOwners();
     this.run = { t: 0, tick: 0, rng: makeRng(424242), king: { hp: 100, maxHp: 100, shield: 0, shieldMax: 0, armor: 0, hitT: -9, cd: 0, dynHp: 0 }, dyn: {}, mana: 0, maxMana: BASE_MANA, manaRegen: 1, invuln: false, enemies: [], projs: [], pieces: [], deadUids: new Set(), nextId: 1, spawnIdx: 0, loot: 0, kills: 0, over: false, failed: false, frames: [], kb: {}, finished: false };
     this.recompute();
-    const tl = this.data.timeline; while (this.run.spawnIdx < tl.length && tl[this.run.spawnIdx].t <= 0) this.spawn(tl[this.run.spawnIdx++]); // opening wave is already in view before Start
+    const tl = this.data.timeline; while (this.run.spawnIdx < tl.length && tl[this.run.spawnIdx].t <= 0) { const i = this.run.spawnIdx++; this.spawn(tl[i], i); } // opening wave is already in view before Start
     this.run.frames.push(this.frame());
   }
   /** Enemy type counts in this round's timeline before the target time: [{id, n}] in order of first appearance. */
@@ -491,7 +494,7 @@ export class Game {
     run.t += DT; run.tick++; const t = run.t;
     if (run.tick === 1) this.fire('fightStart');
     // spawns
-    const tl = this.data.timeline; while (run.spawnIdx < tl.length && tl[run.spawnIdx].t <= t) this.spawn(tl[run.spawnIdx++]);
+    const tl = this.data.timeline; while (run.spawnIdx < tl.length && tl[run.spawnIdx].t <= t) { const i = run.spawnIdx++; this.spawn(tl[i], i); }
     run.mana = Math.min(run.maxMana, run.mana + run.manaRegen * DT);
     this.fire('tick', DT);
     // king
@@ -511,9 +514,9 @@ export class Game {
     run.enemies = run.enemies.filter(e => !e.dead);
     if (run.tick % 6 === 0) { run.frames.push(this.frame()); }
   }
-  spawn(s) {
+  spawn(s, slot) {
     const def = this.data.enemies[s.id]; if (!def) return; const run = this.run; const a = s.ang + run.rng.range(-0.08, 0.08);
-    const e = { id: run.nextId++, defId: s.id, def, x: Math.cos(a) * (s.dist || SPAWN_DIST), z: Math.sin(a) * (s.dist || SPAWN_DIST), hp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), maxHp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, poison: 0, poisonUntil: 0, bleed: 0, bleedUntil: 0, weak: 0, weakUntil: 0, curseUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
+    const e = { id: run.nextId++, slot, defId: s.id, def, x: Math.cos(a) * (s.dist || SPAWN_DIST), z: Math.sin(a) * (s.dist || SPAWN_DIST), hp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), maxHp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, poison: 0, poisonUntil: 0, bleed: 0, bleedUntil: 0, weak: 0, weakUntil: 0, curseUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
     if (def.onSpawn) def.onSpawn(this, e); run.enemies.push(e);
   }
   frame() {

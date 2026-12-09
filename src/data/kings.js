@@ -47,7 +47,7 @@ export const kings = {
     desc: 'A king who bets on everything. Bigger shop, cheap rerolls, richer kills, and wild gold swings every round.',
     color: 0xc9a227, accent: 0x7a1fa0, crown: 'coins',
     hp: 95, zap: 8, zapRate: 1.0, startGold: 55,
-    start: [{ id: 'coin_pot', q: 1, r: 0, rot: 0 }, { id: 'coin_pot', q: 0, r: 1, rot: 1 }, { id: 'archer', q: 0, r: -1, rot: 4 }],
+    start: [{ id: 'coin_pot', q: 1, r: 0, rot: 0 }, { id: 'rogue', q: 0, r: 1, rot: 1 }, { id: 'spike_trap', q: -1, r: 1, rot: 0 }, { id: 'archer', q: 0, r: -1, rot: 4 }],
     favors: ['gem', 'machine'],
     mods: { manaPool: 4, goldKill: 0.1 },
     throne: 'Starts rich and earns more per kill. Gems and machines are his trade.',
