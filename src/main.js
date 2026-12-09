@@ -1,10 +1,12 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=70c4d82';
-import { data } from './data/index.js?v=70c4d82';
-import { Scene3D } from './render/scene.js?v=70c4d82';
-import { UI } from './ui/ui.js?v=70c4d82';
+import { Game, DT } from './sim/sim.js?v=2804bbf';
+import { data } from './data/index.js?v=2804bbf';
+import { Scene3D } from './render/scene.js?v=2804bbf';
+import { UI } from './ui/ui.js?v=2804bbf';
 
-const SAVE_KEY = 'timeofkings.v2';
+const SAVE_KEY = 'timeofkings.v3';
+const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.chooseKing === 'function';
+const needKing = () => hasKings() && !game.meta.king;
 const SPEEDS = [1, 2, 3];
 const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.5; // tap -> halt, hang, then the rewind swings back
 
@@ -18,6 +20,11 @@ function sanitize(m) {
   m.bench = [];
   if (Array.isArray(m.shop)) m.shop = m.shop.map((id) => (id && P[id] ? id : null)); else delete m.shop;
   if (!(m.round >= 1)) m.round = 1;
+  const K = data.kings || {}, R = data.relics || {}, B = data.boons || {};
+  if (m.king && !K[m.king]) m.king = null;
+  m.relics = (m.relics || []).filter((r) => R[r.id]);
+  m.boons = (m.boons || []).filter((b) => B[b.id]);
+  if (m.offer) { const pool = m.offer.type === 'relic' ? R : B; m.offer.choices = (m.offer.choices || []).filter((id) => pool[id]); if (!m.offer.choices.length) m.offer = null; }
   return m;
 }
 try {
@@ -39,6 +46,8 @@ const ctrl = {
   save,
   toggleRun() {
     if (phase === 'plan') {
+      if (needKing()) return ui.toast('Choose a king first', true);
+      if (game.meta.offer) { ui.offerDismissed = false; return ui.toast('Pick your reward first', true); }
       phase = 'run'; chargedShown = false;
       ui.banner(`Round ${game.meta.round}`, '', 2400, `Survive ${game.target()} seconds`);
     } else if (phase === 'run') phase = 'paused';
@@ -46,7 +55,7 @@ const ctrl = {
   },
   cycleSpeed() { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; },
   hourglass() {
-    if ((phase !== 'run' && phase !== 'paused') || !game.charged() || game.run.over) return;
+    if (needKing() || (phase !== 'run' && phase !== 'paused') || !game.charged() || game.run.over) return;
     ui.cancelAll(); game.run.invuln = true; startSlow(false);
   },
   newGame() {
@@ -55,6 +64,7 @@ const ctrl = {
     ui.cancelAll();
     game.importMeta(fresh);
     document.body.classList.remove('slowing', 'rewinding');
+    ui.kingBanner = ''; ui.kingSel = null; ui.offerSig = ''; ui.sigs.own = '';
     save(); ui.toast('New game started');
   },
 };
@@ -92,7 +102,7 @@ function finishRewind() {
   phase = 'plan'; acc = 0; chargedShown = false;
   save();
   ui.cancelAll();
-  if (res.reset) ui.banner('STARTING OVER', 'bad', 3200, `The king fell in round ${res.reached}. Best: round ${res.best.round}`);
+  if (res.reset) { ui.kingBanner = `The king fell in round ${res.reached}. Best: round ${res.best.round}. Choose a king to try again.`; ui.sigs.own = ''; ui.banner('THE KING IS DEAD', 'bad', 3200, `Round ${res.reached} · best ${res.best.round}`); }
   else if (game.meta.won) { ui.banner('VICTORY', 'good', 3200, 'The king endures'); ui.showVictory(); }
   else {
     ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds` + (res.combos.length ? ` · ${res.combos.length} fusion${res.combos.length > 1 ? 's' : ''}!` : ''));
@@ -156,6 +166,7 @@ function frame(now) {
     }
     default: view = game.frame();
   }
+  if (needKing() && phase !== 'plan') phase = 'plan';
   scene.render(view, dt, opts);
   ui.update({ phase, speed, view });
   if ((saveT += dt) > 5) { saveT = 0; save(); }

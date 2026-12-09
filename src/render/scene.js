@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=70c4d82';
-import { FX } from './fx.js?v=70c4d82';
-import { buildEnemyGeometry, buildKing, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=70c4d82';
-import { installCombined } from './pieceModels.js?v=70c4d82';
+import * as H from '../sim/hex.js?v=2804bbf';
+import { FX } from './fx.js?v=2804bbf';
+import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=2804bbf';
+import { installCombined } from './pieceModels.js?v=2804bbf';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -182,12 +182,29 @@ export class Scene3D {
     const out = new THREE.Mesh(new THREE.RingGeometry(0.0, 0.0, 6), FILL(0, 0)); out.visible = false; sc.add(out);
   }
   _buildKing() {
-    this.king = buildKing(); this.king.position.set(0, 0.12, 0); this.king.rotation.y = -Math.PI / 2; this.scene.add(this.king);
+    this.kingDef = null; this.menu = false; this._azHome = false; this.kingCol = new THREE.Color(0xffcc77); this.king = buildKing(null); this.king.position.set(0, 0.12, 0); this.king.rotation.y = -Math.PI / 2; this.scene.add(this.king);
     this.shieldMat = new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     this.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 2), this.shieldMat); this.shield.position.y = 0.95; this.scene.add(this.shield);
     this.shieldWire = new THREE.Mesh(new THREE.IcosahedronGeometry(1.17, 1), new THREE.MeshBasicMaterial({ color: 0xaaeeff, wireframe: true, transparent: true, opacity: 0.35, toneMapped: false })); this.shieldWire.position.y = 0.95; this.scene.add(this.shieldWire);
     this.shield.visible = this.shieldWire.visible = false;
   }
+  /** Re-skin the throne for a king def ({id,color,accent,crown}); null = neutral gold/red throne. */
+  setKing(def) {
+    const key = def ? [def.id, def.color, def.accent, def.crown].join('|') : '';
+    if (key === this._kingKey) return; this._kingKey = key;
+    const old = this.king, nu = buildKing(def || null);
+    nu.position.copy(old.position); nu.rotation.copy(old.rotation); this.scene.remove(old); disposeKing(old); this.scene.add(nu); this.king = nu; this.kingDef = def || null;
+    const acc = nu.userData.king.accent, neutral = !def;
+    this.kingCol.set(neutral ? 0xffcc77 : acc).lerp(_c.set(0xffffff), neutral ? 0 : 0.15);
+    const tintCol = neutral ? 0xffd34d : acc;
+    this.platGlow.material.color.set(tintCol); this.runes.material.color.set(tintCol);
+    this.runes.material.opacity = neutral ? 0.18 : 0.3;
+    if (!this.auraRing) { this.auraRing = new THREE.Mesh(new THREE.RingGeometry(1.7, 1.78, 64).rotateX(-Math.PI / 2), FILL(0xffffff, 0.22, { blending: THREE.AdditiveBlending })); this.auraRing.position.y = 0.03; this.scene.add(this.auraRing); }
+    this.auraRing.visible = !neutral; this.auraRing.material.color.set(tintCol);
+  }
+  /** Menu/king-select backdrop: slow camera orbit, no health bars. */
+  setMenuMode(on) { on = !!on; if (on === this.menu) return; this.menu = on; if (!on) this._azHome = true; }
+
   _buildShadowsAndBars() {
     const sg = new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2);
     this.blobs = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), ENEMY_CAP * 2);
@@ -225,7 +242,9 @@ export class Scene3D {
   resetCamera() { this.view.az = 0; this.view.el = 50 * Math.PI / 180; this.view.zoom = 1; }
   shake(amount = 0.3) { this.view.shake = Math.min(1.2, this.view.shake + amount); }
   _updateCamera(dt) {
-    const v = this.view, d = this.fitDist() * v.zoom, el = v.el, az = v.az;
+    const v = this.view;
+    if (this.menu) v.az += dt * 0.12; else if (this._azHome) { const tgt = Math.round(v.az / 6.2832) * 6.2832, k = 1 - Math.exp(-dt * 3); v.az += (tgt - v.az) * k; if (Math.abs(tgt - v.az) < 0.002) { v.az = 0; this._azHome = false; } }
+    const d = this.fitDist() * v.zoom, el = v.el, az = v.az;
     v.shake *= Math.exp(-dt * 7);
     const s = v.shake * 0.35, sx = (Math.random() - 0.5) * s, sy = (Math.random() - 0.5) * s;
     this.cam.position.set(Math.sin(az) * Math.cos(el) * d + sx, Math.sin(el) * d + sy, Math.cos(az) * Math.cos(el) * d);
@@ -259,7 +278,7 @@ export class Scene3D {
     if (!defId || !cell) { this.ghostRoot.visible = false; this.rangeGhost.hide(); this._gsig = ''; this.ghostInfo = null; return; }
     const sig = defId + '|' + cell.q + ',' + cell.r + '|' + rot + '|' + (valid ? 1 : 0);
     if (sig === this._gsig) return;
-    const def = this.game.data.pieces[defId]; if (!def) return;
+    const def = this.game.data.pieces[defId] || UNKNOWN_PIECE;
     let base = this.ghostCache.get(defId);
     if (!base) { base = buildPiece(def, 1, true); base.userData = {}; this.ghostCache.set(defId, base); }
     const fp = this.game.footprint(defId, cell.q, cell.r, rot), yaw = -H.dirAngle(rot) + (fp.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0), mats = valid ? this.ghostRingMats.ok : this.ghostRingMats.bad;
@@ -299,7 +318,7 @@ export class Scene3D {
 
   // ------------------------------------------------------------------ events -> effects
   _events(list) {
-    let hits = 0;
+    let hits = 0; this._statusN = 0;
     for (const e of list) {
       const fx = this.fx;
       switch (e.type) {
@@ -335,8 +354,22 @@ export class Scene3D {
           fx.puff(e.x, 0.7, e.z, 0xffffff, 3.2, 0.4, 0.2); fx.ring(e.x, e.z, 0.2, 2.2, 0xffe9a0, 0.6); fx.ring(e.x, e.z, 0.1, 1.2, 0xffffff, 0.4);
           fx.spark(e.x, 0.7, e.z, 0xffe9a0, { n: 22, speed: 4, up: 4, size: 0.12, life: 0.8 }); for (let i = 0; i < 5; i++) fx.rise(e.x, 0.5, e.z, 0xffffff, { size: 0.12, vy: 2.5, life: 1 }); this.shake(0.12); break;
         }
+        case 'status': this._status(e); break;
         case 'kingdead': { this.kingFlash = 1.5; for (let i = 0; i < 4; i++) fx.ring(0, 0, 0.3, 3 + i * 2.2, i % 2 ? 0xffd34d : 0xff4455, 0.9 + i * 0.15, 0.1 + i * 0.05); fx.spark(0, 1, 0, 0xffd34d, { n: 70, speed: 7, up: 7, size: 0.18, life: 1.1 }); fx.puff(0, 1, 0, 0xffffff, 6, 0.6, 0.2); this.shake(1.0); break; }
       }
+    }
+  }
+
+  /** Pooled (fx.parts) status particles at an enemy: no allocation beyond particle records the pool already recycles. */
+  _status(e) {
+    const fx = this.fx, x = e.x, z = e.z, R = Math.random;
+    if (this._statusN++ > 40) return;
+    switch (e.kind) {
+      case 'poison': fx.rise(x, 0.25 + R() * 0.3, z, 0x7cf04a, { size: 0.085, vy: 0.9, life: 0.8, spread: 0.45, grow: 0.5 }); if (R() < 0.5) fx.rise(x, 0.2, z, 0xc8ff7a, { size: 0.05, vy: 1.3, life: 0.6, spread: 0.5 }); break;
+      case 'bleed': fx.spark(x, 0.8, z, 0xd01830, { n: 2, speed: 0.25, up: 0.4, size: 0.06, life: 0.55, grav: 9, grow: 0.6, spread: 0.3 }); break;
+      case 'burn': fx.rise(x, 0.3 + R() * 0.3, z, R() < 0.5 ? 0xff8a2a : 0xffd04a, { size: 0.065, vy: 1.6, life: 0.7, spread: 0.4 }); break;
+      case 'curse': fx.ring(x, z, 0.15, 0.7, 0xb060ff, 0.6, 0.06); fx.rise(x, 0.4, z, 0xc88aff, { size: 0.07, vy: 0.9, life: 0.8, spread: 0.3 }); break;
+      case 'soul': { const a = R() * 6.283; fx.rise(x + Math.cos(a) * 0.3, 0.5, z + Math.sin(a) * 0.3, 0x7fd4ff, { size: 0.14, vy: 0.7, life: 1.5, spread: 0.2, grow: 0.2 }); fx.rise(x, 0.4, z, 0xe0f6ff, { size: 0.06, vy: 1.0, life: 1.1, spread: 0.3 }); break; }
     }
   }
 
@@ -348,7 +381,7 @@ export class Scene3D {
     for (const l of layout) {
       const vp = hpMap.get(l.uid);
       if (!vp && (dead.has(l.uid) || rk > 0)) continue;
-      const def = game.data.pieces[l.id]; if (!def) continue;
+      const def = game.data.pieces[l.id] || UNKNOWN_PIECE;
       seen.add(l.uid);
       let g = this.pieceGroups.get(l.uid);
       if (!g || g.userData.id !== l.id || g.userData.lvl !== l.lvl) {
@@ -438,7 +471,9 @@ export class Scene3D {
       const sx = 1 + (fly ? 0 : Math.sin(T * (5 + spd * 2) + e.id) * 0.02);
       _o.position.set(e.x, t.hover + bob, e.z); _o.rotation.set(0, -e.face, -lean); _o.scale.set(1, sx, 1); _o.updateMatrix();
       const i = t.n++; if (t.solid) t.solid.setMatrixAt(i, _o.matrix); if (t.glow) t.glow.setMatrixAt(i, _o.matrix);
-      const f = 1 + flash * 1.6; _c.setRGB(dark * f, dark * (1 + flash * 0.9), dark * (1 + flash * 0.9)); if (t.solid) t.solid.setColorAt(i, _c);
+      const f = 1 + flash * 1.6; let tr = 1, tg = 1, tb = 1;
+      if (e.poison > 0 || e.bleed > 0 || e.curse || e.status) { const st = e.status || e; if (st.curse) { tr = 0.85; tg = 0.65; tb = 1.3; } if (st.bleed > 0) { tg *= 0.75; tb *= 0.75; tr *= 1.2; } if (st.poison > 0) { tr *= 0.75; tg *= 1.2; tb *= 0.75; } }
+      _c.setRGB(dark * f * tr, dark * (1 + flash * 0.9) * tg, dark * (1 + flash * 0.9) * tb); if (t.solid) t.solid.setColorAt(i, _c);
       const gl = 0.3 + 0.7 * fade; _c.setRGB(gl, gl, gl); if (t.glow) t.glow.setColorAt(i, _c);
       // blob shadow
       const rad = (def?.radius ?? 0.35) * 1.5; _o.position.set(e.x, 0.03, e.z); _o.rotation.set(0, 0, 0); _o.scale.set(rad * (fly ? 0.7 : 1), 1, rad * (fly ? 0.7 : 1)); _o.updateMatrix(); this.blobs.setMatrixAt(nb++, _o.matrix);
@@ -481,13 +516,14 @@ export class Scene3D {
   _syncKing(view, dt) {
     const k = view.king, T = this.time; this.kingFlash = Math.max(0, this.kingFlash - dt * 3); this.shieldFlash = Math.max(0, this.shieldFlash - dt * 3);
     const mat = this.king.userData.solidMat; if (mat) { const f = this.kingFlash; mat.emissive.setRGB(f * 0.9, f * 0.12, f * 0.12); }
-    this.king.position.y = 0.12 + Math.sin(T * 1.5) * 0.01; const sc = 1 + this.kingFlash * 0.05; this.king.scale.setScalar(sc);
+    this.king.position.y = 0.12 + Math.sin(T * 1.5) * 0.01; const kf = this.king.userData.float; if (kf) { kf.position.y = Math.sin(T * 2) * 0.04; kf.rotation.y = Math.sin(T * 0.8) * 0.3; }
+    if (this.kingDef && this.auraRing) { this.auraRing.material.opacity = 0.14 + 0.1 * Math.sin(T * 1.7); this.auraRing.scale.setScalar(1 + 0.03 * Math.sin(T * 1.7)); if (!this.menu && Math.random() < dt * 3) { const a = Math.random() * 6.283; this.fx.rise(Math.cos(a) * 1.7, 0.1, Math.sin(a) * 1.7, this.king.userData.king.accent, { size: 0.06, vy: 0.9, life: 1.3, spread: 0 }); } } const sc = 1 + this.kingFlash * 0.05; this.king.scale.setScalar(sc);
     const sh = k.shield || 0, max = Math.max(1, this.game.run.king.shieldMax || sh), on = sh > 0.5;
     this.shield.visible = this.shieldWire.visible = on;
     if (on) { const f = clamp(sh / max, 0, 1); this.shieldMat.opacity = 0.05 + 0.09 * f + this.shieldFlash * 0.3; this.shieldWire.material.opacity = 0.12 + 0.15 * f + this.shieldFlash * 0.4; this.shield.scale.setScalar(1 + Math.sin(T * 2) * 0.015 + this.shieldFlash * 0.06); this.shieldWire.rotation.y = T * 0.3; this.shieldWire.rotation.x = T * 0.17; }
     this.platGlow.material.opacity = 0.55 + 0.35 * Math.sin(T * 2.2); this.runes.rotation.y = T * 0.2;
     const low = clamp(1 - (k.hp / Math.max(1, k.maxHp)) / 0.35, 0, 1); this.dangerRing.material.opacity = low * (0.3 + 0.3 * Math.sin(T * 8)); this.dangerRing.scale.setScalar(1 + (Math.sin(T * 8) * 0.04));
-    this.kingLight.intensity = 14 + Math.sin(T * 3) * 1.5 + this.kingFlash * 30; this.kingLight.color.set(this.kingFlash > 0.1 ? 0xff6666 : 0xffcc77);
+    this.kingLight.intensity = 14 + Math.sin(T * 3) * 1.5 + this.kingFlash * 30; if (this.kingFlash > 0.1) this.kingLight.color.set(0xff6666); else this.kingLight.color.copy(this.kingCol);
   }
 
   // ------------------------------------------------------------------ overlays (hover, selection, ghost, highlights, bars)
@@ -532,7 +568,7 @@ export class Scene3D {
     this.starMeshes.forEach(m => { m.visible = false; });
     this.stars.forEach((c, i) => {
       let m = this.starMeshes[i]; if (!m) { m = new THREE.Mesh(starGeo(), FILL(0xffd34d, 0.95)); m.renderOrder = 3; m.rotation.x = -Math.PI / 2; this.scene.add(m); this.starMeshes[i] = m; }
-      m.visible = true; m.position.set(H.cellX(c.q, c.r), 0.06 + 0.05 * Math.sin(T * 2.4 + i), H.cellZ(c.q, c.r)); m.rotation.z = T * 0.6 + i; m.scale.setScalar(0.9 + 0.1 * Math.sin(T * 3 + i));
+      m.visible = true; m.position.set(H.cellX(c.q, c.r), 0.06 + 0.05 * Math.sin(T * 2.4 + i) + (c.flash ? 0.25 : 0), H.cellZ(c.q, c.r)); m.rotation.z = T * (c.flash ? 5 : 0.6) + i; m.scale.setScalar(c.flash ? 1.5 + 0.35 * Math.sin(T * 18) : 0.9 + 0.1 * Math.sin(T * 3 + i)); m.material.color.set(c.flash ? 0xffffff : 0xffd34d);
     });
   }
   _syncBars() {
@@ -575,7 +611,7 @@ export class Scene3D {
     this._look(rk, dt); this._updateCamera(dt);
     this.bars.length = 0;
     this._syncPieces(view, rk, dt); this._syncEnemies(view, dt); this._syncProjs(view, dt); this._syncKing(view, dt);
-    this._syncOverlays(dt); this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
+    this._syncOverlays(dt); if (this.menu) this.bars.length = 0; this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
     this.sky.position.copy(this.cam.position);
     this.renderer.render(this.scene, this.cam);
   }

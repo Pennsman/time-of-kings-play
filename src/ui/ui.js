@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=70c4d82';
-import { RARITIES, GOLD } from '../sim/sim.js?v=70c4d82';
+import * as H from '../sim/hex.js?v=2804bbf';
+import { RARITIES, GOLD } from '../sim/sim.js?v=2804bbf';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -8,6 +8,10 @@ const LABEL = { hp: 'HP', dmg: 'Damage', range: 'Range', rate: 'Rate', heal: 'He
 const ANVIL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M2 14h12l1.5-1.5H22V10H9L7 8H2z" fill="currentColor"/><path d="M6 14v3h8v-3z" fill="currentColor" opacity=".8"/><path d="M4 19h12v2H4z" fill="currentColor" opacity=".7"/><path d="M15.5 2.5l4 4-2 2-4-4z" fill="currentColor"/><path d="M14.2 5.8L9 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const OWNED_KEY = 'timeofkings.owned.v1';
 const TUT_KEY = 'timeofkings.tut.v1';
+const THEME_ICON = { fire: '🔥', frost: '❄️', storm: '⚡', holy: '✨', poison: '☠️', shadow: '🌑', plant: '🌿', machine: '⚙️', gem: '💎', beast: '🐾', blood: '🩸' };
+const ROLE_ICON = { melee: '⚔️', ranged: '🏹', caster: '🔮', trap: '🪤', wall: '🧱', support: '💚', summon: '👥', buff: '📈', ward: '🛡️' };
+const REROLL_OFFER = 15;
+const css = (c, d = '#e0b250') => (c == null ? d : typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : String(c));
 const SIDE_TXT = { all: 'all neighbours', front: 'front neighbours', back: 'rear neighbours', sides: 'side neighbours', tip: 'the tip neighbour', rear: 'the rear neighbour' };
 
 export class UI {
@@ -18,13 +22,13 @@ export class UI {
     this.recipeOpen = false; // hammer-and-anvil recipe view in the info panel
     this.selected = null;   // uid
     this.down = null; this.sd = null;
-    this.cache = {}; this.sigs = {}; this.hlSig = '';
+    this.cache = {}; this.sigs = {}; this.hlSig = ''; this._flashes = new Map(); this._pairs = null;
     this.phase = 'plan'; this.speed = 1;
+    this.offerSig = ''; this.offerDismissed = false; this.offerSel = null; this.kingSel = null; this.kingBanner = ''; this.tagHl = null; this.lastKingId = undefined;
     try { this.owned = new Set(JSON.parse(localStorage.getItem(OWNED_KEY) || '[]')); } catch { this.owned = new Set(); }
     this.build();
     this.bind();
     this.refresh(true);
-    if (!localStorage.getItem(TUT_KEY)) this.showHelp(true);
   }
 
   // ------------------------------------------------------------------ data helpers
@@ -37,6 +41,14 @@ export class UI {
   rarity(id) { return this.pdef(id)?.rarity ?? 0; }
   rname(id) { return RARITIES[this.rarity(id)]; }
   lockedToast() { this.toast('Locked during the fight. Build between rounds.', true); }
+  kdef(id = this.meta.king) { return (id && (this.game.data.kings || {})[id]) || null; }
+  kingColor(id) { const k = this.kdef(id); return css(k?.color); }
+  tagChip(t, extra = '') { const ic = THEME_ICON[t] || ROLE_ICON[t] || '◆'; return `<button class="tag${ROLE_ICON[t] ? ' role' : ''}" data-tag="${esc(t)}" ${extra}><span>${ic}</span>${esc(t)}</button>`; }
+  tagChips(tags, interactive = true) { return (tags || []).length ? `<div class="tags">${tags.map((t) => interactive ? this.tagChip(t) : `<span class="tag static${ROLE_ICON[t] ? ' role' : ''}"><span>${THEME_ICON[t] || ROLE_ICON[t] || '◆'}</span>${esc(t)}</span>`).join('')}</div>` : ''; }
+  koBadge(d) { if (!d?.kingOnly) return ''; const k = this.kdef(d.kingOnly); return `<span class="kbd" style="--kc:${css(k?.color)}">♛ ${esc(k?.name || d.kingOnly)}</span>`; }
+  offerPending() { return !!this.meta.offer; }
+  needKing() { return !this.meta.king && Object.keys(this.game.data.kings || {}).length > 0 && typeof this.game.chooseKing === 'function'; }
+  rerollCost() { return this.game.rerollCost?.() ?? GOLD.reroll; }
   recipesWith(id) { return this.game.data.recipes.filter((r) => r.ins.includes(id)); }
 
   // ------------------------------------------------------------------ DOM
@@ -50,6 +62,7 @@ export class UI {
         <div class="king"><div class="bar hp" title="King"><i class="hp"></i><i class="sh"></i><span>👑</span></div></div>
       </div>
       <div class="row mana"><div class="mbar"><i></i><span id="mTxt">💠 0/0</span></div></div>
+      <div class="row owned" id="owned"><button class="kbadge" id="kBadge" aria-label="King info">♛</button><div class="orow" id="oRow"></div><button class="btn pulse" id="bOffer" hidden>Choose a boon</button></div>
       <div class="row timer"><div class="tbar"><i></i><u></u></div><span id="tTxt">0.0 / 10s</span></div>
       <div class="row ctrls">
         <button class="btn primary" id="bStart">▶ Start</button>
@@ -67,6 +80,7 @@ export class UI {
     <div class="banner" id="banner"></div>
     <div class="dock">
       <div class="panel" id="panel" hidden></div>
+      <div class="incoming" id="incoming" hidden></div>
       <div class="shop" id="shop"></div>
       <div class="sellzone" id="sell"><span>🗑</span><b>Drop here to sell</b><i id="sellv"></i></div>
     </div>
@@ -77,7 +91,7 @@ export class UI {
       gold: q('#gold'), goldB: q('#gold b'), round: q('#round'), hp: q('.bar i.hp'), sh: q('.bar i.sh'), hpTxt: q('.bar span'),
       tbar: q('.tbar'), tFill: q('.tbar i'), tMark: q('.tbar u'), tTxt: q('#tTxt'), start: q('#bStart'), speed: q('#bSpeed'),
       book: q('#bBook'), menuB: q('#bMenu'), glass: q('#bGlass'), menu: q('#menu'), toasts: q('#toasts'), banner: q('#banner'),
-      panel: q('#panel'), dock: q('.dock'), sell: q('#sell'), sellv: q('#sellv'), mana: q('.mbar i'), mTxt: q('#mTxt'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'),
+      panel: q('#panel'), dock: q('.dock'), sell: q('#sell'), sellv: q('#sellv'), mana: q('.mbar i'), mTxt: q('#mTxt'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'), kBadge: q('#kBadge'), oRow: q('#oRow'), bOffer: q('#bOffer'), incoming: q('#incoming'),
     };
   }
 
@@ -91,12 +105,16 @@ export class UI {
     el.speed.onclick = () => this.ctrl.cycleSpeed();
     el.glass.onclick = () => this.ctrl.hourglass();
     el.book.onclick = () => this.showBook();
+    el.kBadge.onclick = () => this.showKingInfo();
+    el.bOffer.onclick = () => { this.offerDismissed = false; this.updateFlow(); };
+    el.oRow.addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (b) this.showOwned(b.dataset.o, b.dataset.id); });
+    el.incoming.addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b) { const d = this.game.data.enemies[b.dataset.e]; this.toast(`${d?.icon || ''} ${d?.name || b.dataset.e}${d?.desc ? ': ' + d.desc : ''}`); } });
     el.menuB.onclick = () => { el.menu.hidden = !el.menu.hidden; };
     el.menu.onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; el.menu.hidden = true; if (b.dataset.m === 'help') this.showHelp(); else this.confirmNew(); };
 
     // shop: tap = info, drag onto the board (or the area around it) = buy
     el.shop.addEventListener('click', (e) => {
-      if (e.target.closest('.rerollslot')) { if (!this.canEdit()) return this.lockedToast(); if (this.game.reroll()) { this.shopSel = null; this.afterEdit(); } else this.toast(`Need ${GOLD.reroll} gold to reroll`, true); }
+      if (e.target.closest('.rerollslot')) { if (!this.canEdit()) return this.lockedToast(); if (this.game.reroll()) { this.shopSel = null; this.afterEdit(); } else this.toast(`Need ${this.rerollCost()} gold to reroll`, true); }
     });
     el.shop.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -219,12 +237,18 @@ export class UI {
     const v = this.game.sellValue(l); this.game.sell(uid); this.select(null); this.toast(`Sold for ${v} gold`); this.afterEdit();
   }
   panelClick(e) {
+    const tg = e.target.closest('[data-tag]'); if (tg) { this.tagHighlight(tg.dataset.tag); return; }
     const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
     const a = b.dataset.a;
     if (a === 'close') { this.select(null, true); this.shopSel = null; this.refresh(true); }
     else if (a === 'rec') { this.recipeOpen = !this.recipeOpen; this.sigs.panel = ''; this.refresh(true); }
     else if (a === 'buy') { if (this.shopSel != null) this.buyAt(this.shopSel, null); }
     else if (a === 'rot') this.rotateCurrent();
+  }
+  tagHighlight(tag) {
+    const n = this.meta.layout.filter((l) => this.pdef(l.id)?.tags?.includes(tag)).length;
+    this.tagHl = { tag, until: performance.now() + 2200 }; this.hlSig = '';
+    this.toast(n ? `${n} ${tag} piece${n > 1 ? 's' : ''} on the board` : `No ${tag} pieces on the board yet`, !n);
   }
   afterEdit() { this.ctrl.save(); this.refresh(true); }
   select(uid, silent) { if (uid !== this.selected) this.recipeOpen = false; this.selected = uid; if (uid != null) this.shopSel = null; this.scene.setSelected?.(uid); if (!silent) this.refresh(true); }
@@ -257,7 +281,7 @@ export class UI {
     el.tbar.classList.toggle('ok', t >= target);
     this.setText('tTxt', el.tTxt, `${t.toFixed(1)} / ${target}s`);
     // buttons
-    const label = st.phase === 'plan' ? '▶ Start' : st.phase === 'run' ? '⏸ Pause' : st.phase === 'paused' ? '▶ Resume' : '⏳ …';
+    const label = st.phase === 'plan' ? (this.offerPending() && !this.needKing() ? '🎁 Pick first' : '▶ Start') : st.phase === 'run' ? '⏸ Pause' : st.phase === 'paused' ? '▶ Resume' : '⏳ …';
     this.setText('start', el.start, label);
     el.start.disabled = st.phase === 'slowing' || st.phase === 'rewinding';
     this.setText('speed', el.speed, `${st.speed}x`);
@@ -268,7 +292,12 @@ export class UI {
     // shop affordability
     const locked = !this.canEdit(); el.shop.classList.toggle('locked', locked);
     for (const s of el.shop.querySelectorAll('.shopslot')) { const id = s.dataset.id; s.classList.toggle('poor', !s.classList.contains('sold') && m.gold < this.game.priceOf(id)); s.classList.toggle('match', !!id && m.layout.some((l) => this.game.isPartner(id, l.id))); }
-    const rr = el.shop.querySelector('.rerollslot'); if (rr) rr.classList.toggle('poor', m.gold < GOLD.reroll);
+    const rr = el.shop.querySelector('.rerollslot'); if (rr) rr.classList.toggle('poor', m.gold < this.rerollCost());
+    this.updateFlow();
+    const pend = this.offerPending() || this.needKing();
+    el.start.disabled = el.start.disabled || (st.phase === 'plan' && pend);
+    this.updateOwned(); this.updateIncoming();
+    const rr0 = el.shop.querySelector('.rerollslot'); if (rr0) { this.setText('rrc', rr0.lastElementChild, `🪙${this.rerollCost()}`); }
     this.refresh(false);
     this.trackOwned();
     this.updateHints();
@@ -279,7 +308,7 @@ export class UI {
   // ------------------------------------------------------------------ shop / panel
   refresh(force) {
     const m = this.meta;
-    const sig = m.shop.join(',') + '|' + m.rolls + '|' + m.round + '|' + this.shopSel + '|' + (this.held?.idx ?? '');
+    const sig = m.shop.join(',') + '|' + m.king + '|' + m.rolls + '|' + m.round + '|' + this.shopSel + '|' + (this.held?.idx ?? '');
     if (force || this.sigs.sb !== sig) { this.sigs.sb = sig; this.renderShop(); }
     this.renderPanel();
   }
@@ -289,9 +318,9 @@ export class UI {
       if (!id) return `<div class="slot shopslot sold" data-i="${i}"><span class="ic">·</span></div>`;
       const d = this.pdef(id); if (!d) return '';
       const sel = this.shopSel === i ? ' held' : '';
-      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span></button>`;
+      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span>${d.kingOnly ? `<span class="ko" style="--kc:${this.kingColor(d.kingOnly)}">♛</span>` : ''}</button>`;
     }).join('');
-    html = `<button class="slot rerollslot" title="Reroll shop"><span class="ic">🎲</span><span>🪙${GOLD.reroll}</span></button>` + html;
+    html = `<button class="slot rerollslot" title="Reroll shop"><span class="ic">🎲</span><span>🪙${this.rerollCost()}</span></button>` + html;
     this.el.shop.innerHTML = html;
     this.cache.gold = null;
   }
@@ -331,15 +360,15 @@ export class UI {
     let sig = '', mode = '';
     const locked = !this.canEdit();
     if (this.shopSel != null) { const id = this.meta.shop[this.shopSel]; if (!id) this.shopSel = null; else { mode = 'shop'; sig = 'H' + this.shopSel + id + (locked ? 1 : 0) + (this.meta.gold >= g.priceOf(id) ? 1 : 0); } }
-    if (!mode && this.selected) { const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected); if (l) { const pl = g.planCombos(); mode = 'sel'; sig = 'S' + l.uid + l.id + l.lvl + l.rot + this.buffSig(p) + (p ? 1 : 0) + (locked ? 1 : 0) + pl.map((c) => c.uids.join('>')).join() + pl.blocked.map((c) => c.uids.join('x')).join(); } }
+    if (!mode && this.selected) { const l = this.layoutOf(this.selected), p = g.run.pieces.find((x) => x.uid === this.selected); if (l) { const pl = g.planCombos(); mode = 'sel'; sig = 'S' + l.uid + l.id + l.lvl + l.rot + this.buffSig(p) + this.tagSig(p) + (p ? 1 : 0) + (locked ? 1 : 0) + pl.map((c) => c.uids.join('>')).join() + pl.blocked.map((c) => c.uids.join('x')).join(); } }
     if (!mode) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } this.sigs.panel = ''; return; }
     sig += (this.recipeOpen ? 'R' + this.owned.size : '');
     if (this.sigs.panel === sig && !el.hidden) return;
     this.sigs.panel = sig; el.hidden = false;
-    const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>`; };
+    const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)} ${this.koBadge(d)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>${this.tagChips(d.tags)}`; };
     if (mode === 'shop') {
       const id = this.meta.shop[this.shopSel], d = this.pdef(id), price = g.priceOf(id);
-      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.manaLines(id)}`;
+      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.perAdjLine(d, null)}${this.manaLines(id)}`;
       el.innerHTML = `${head(id, '', `${esc(d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''} ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>Buy · 🪙${price}</button></div>`;
       return;
     }
@@ -348,15 +377,25 @@ export class UI {
     const arc = d.arc && d.arc < 360 ? `<div class="sub">Attack arc ${d.arc}° · facing ${l.rot * 60}°</div>` : '';
         const plan = g.planCombos(); const pc = plan.find((c) => c.uids.includes(l.uid)), bl = plan.blocked.find((c) => c.uids.includes(l.uid));
     const fuse = pc ? `<div class="note fuse">✨ After this fight: ${pc.uids.map((u) => this.icon(this.layoutOf(u)?.id)).join(' + ')} fuse into <b>${this.owned.has(pc.out) ? esc(this.name(pc.out)) : '???'}</b> ${this.rarBadge(pc.out)}</div>` : bl ? `<div class="note warn">⚠ Could fuse into a ${this.rname(bl.out)} piece, but it needs more free room (${this.pdef(bl.out).shape?.length || 1} spaces).</div>` : '';
-    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${kb}${this.manaLines(l.id, p)}${fuse}`;
+    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${this.perAdjLine(d, p)}${kb}${this.manaLines(l.id, p)}${fuse}`;
     el.innerHTML = `${head(l.id, '', `${esc(d.kind || '')} · <span id="php"></span> ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button></div>`;
+  }
+  tagSig(p) { if (!p) return ''; const a = [].concat(p.def?.perAdj || []); return a.map((x) => this.game.tagCount?.(p, x.tag) ?? 0).join('.'); }
+  perAdjLine(d, p) {
+    const arr = [].concat(d.perAdj || []); if (!arr.length) return '';
+    return arr.map((x) => {
+      const parts = Object.entries(x.stats || {}).map(([k, v]) => `${LABEL[k] || k} ${v > 0 ? '+' : ''}${Math.round(v * 100)}%`).join(', ');
+      const n = p ? this.game.tagCount?.(p, x.tag) : null;
+      return `<div class="note tagnote">${THEME_ICON[x.tag] || ROLE_ICON[x.tag] || '◆'} <b>${parts}</b> for each adjacent <b>${esc(x.tag)}</b> piece${x.max ? ` (up to ${x.max})` : ''}${n != null ? ` · <b>${n}</b> now` : ''}.</div>`;
+    }).join('');
   }
   adjLine(d, lvl) {
     if (!d.adj) return '';
     const parts = Object.entries(d.adj.stats || {}).filter(([k]) => k !== 'manaCost').map(([k, v]) => `${LABEL[k] || k} ${v > 0 ? '+' : ''}${Math.round(v * 100 * (1 + 0.35 * (lvl - 1)))}%`);
+    const tg = d.adj.tags?.length ? ' (' + d.adj.tags.join('/') + ' pieces only)' : '';
     if (!parts.length) return '';
     const where = (d.adj.to || 'all') === 'all' ? 'all neighbours' : '<span class="star">★</span> spaces';
-    return `<div class="note">Buffs ${where}: ${parts.join(', ')}${d.adj.kinds ? ' (' + d.adj.kinds.join('/') + ')' : ''}</div>`;
+    return `<div class="note">Buffs ${where}: ${parts.join(', ')}${d.adj.kinds ? ' (' + d.adj.kinds.join('/') + ')' : ''}${tg}</div>`;
   }
   updatePanelDynamic() {
     if (this.el.panel.hidden || !this.selected) return;
@@ -415,17 +454,149 @@ export class UI {
       }
       if (tethers.length > 24) tethers.length = 24;
     }
+    if (this.tagHl) { if (this.tagHl.until < performance.now()) { this.tagHl = null; } else for (const l of this.meta.layout) if (this.pdef(l.id)?.tags?.includes(this.tagHl.tag)) for (const f of g.cellsOf(l)) mark(f.q, f.r, 0x59ffd0); }
     sc.setTethers?.(tethers);
-    // ★ spaces reached by adjacency buffs: every placed piece with a directional buff, plus whatever is held / tapped / previewed
-    const stars = new Map(); const addStars = (list) => { for (const c of list) stars.set(H.key(c.q, c.r), c); };
-    for (const l of this.meta.layout) { const d = this.pdef(l.id); if (d.adj && (d.adj.to || 'all') !== 'all') addStars(g.affectedCells(l.id, l.q, l.r, l.rot)); }
+    // ★ spaces: shown only for the held / tapped piece; a star flashes briefly when a piece lands on a space it benefits from
+    const stars = new Map(); const addStars = (list, fl) => { for (const c of list) { const k = H.key(c.q, c.r); if (!stars.has(k) || fl) stars.set(k, { q: c.q, r: c.r, flash: !!fl }); } };
     if (this._ghostSpot && this.held) addStars(g.affectedCells(this._ghostSpot.id, this._ghostSpot.q, this._ghostSpot.r, this._ghostSpot.rot));
     else if (this.selected) { const l = this.layoutOf(this.selected); if (l) addStars(g.affectedCells(l.id, l.q, l.r, l.rot)); }
+    const now = performance.now(), pairs = new Set(), cellOf = new Map();
+    for (const l of this.meta.layout) for (const c of g.cellsOf(l)) cellOf.set(H.key(c.q, c.r), l);
+    for (const l of this.meta.layout) {
+      const d = this.pdef(l.id), a = d.adj; if (!a || (a.to || 'all') === 'all') continue;
+      for (const c of g.affectedCells(l.id, l.q, l.r, l.rot)) {
+        const t = cellOf.get(H.key(c.q, c.r)); if (!t || t.uid === l.uid) continue; const td = this.pdef(t.id);
+        if (a.kinds && !a.kinds.includes(td.kind)) continue; if (a.ids && !a.ids.includes(t.id)) continue; if (a.tags && !(td.tags || []).some((x) => a.tags.includes(x))) continue;
+        const key = l.uid + '>' + t.uid + '@' + c.q + ',' + c.r + ',' + l.q + ',' + l.r + ',' + l.rot; pairs.add(key);
+        if (this._pairs && !this._pairs.has(key)) this._flashes.set(H.key(c.q, c.r), { q: c.q, r: c.r, until: now + 1100 });
+      }
+    }
+    this._pairs = pairs;
+    for (const [k, f] of this._flashes) { if (f.until < now) this._flashes.delete(k); else addStars([f], true); }
     sc.setStars?.([...stars.values()]);
     const sig = hl.map((x) => x.q + ',' + x.r + x.color).join(';');
     if (sig !== this.hlSig) { this.hlSig = sig; sc.setHighlights?.(hl); }
   }
   hideTip() { this.el.tip.hidden = true; }
+
+  // ------------------------------------------------------------------ v2 flow: king select, offers, owned row, incoming strip
+  updateFlow() {
+    const m = this.meta, md = this.el.modals;
+    const need = this.needKing();
+    this.root.classList.toggle('noking', need);
+    if (need) { if (!md.querySelector('.kingsel')) this.showKingSelect(); return; }
+    md.querySelector('.kingsel')?.remove();
+    if (this.lastKingId !== m.king) { this.lastKingId = m.king; this.scene.setKing?.(this.kdef()); }
+    if (!localStorage.getItem(TUT_KEY) && !md.firstChild) { this.showHelp(true); return; }
+    const o = m.offer;
+    const sig = o ? o.type + o.round + (o.choices || []).join() + (o.rerolled ? 'r' : '') : '';
+    if (sig !== this.offerSig) { this.offerSig = sig; this.offerDismissed = false; this.offerSel = null; md.querySelector('.offermodal')?.remove(); }
+    const om = md.querySelector('.offermodal');
+    if (!o) { om?.remove(); return; }
+    if (om) { const rr = om.querySelector('[data-reroll]'); if (rr) rr.disabled = !!o.rerolled || m.gold < REROLL_OFFER; return; }
+    if (!this.offerDismissed && this.phase === 'plan' && !md.firstChild) this.showOffer();
+  }
+  updateOwned() {
+    const m = this.meta, el = this.el, k = this.kdef(), g = this.game;
+    const sig = (m.king || '') + '|' + (m.relics || []).map((r) => r.id).join() + '|' + (m.boons || []).map((b) => b.id + b.lvl).join();
+    if (this.sigs.own !== sig) {
+      this.sigs.own = sig;
+      el.kBadge.style.setProperty('--kc', css(k?.color)); el.kBadge.style.setProperty('--ka', css(k?.accent, '#ffe3a0'));
+      const R = g.data.relics || {}, B = g.data.boons || {};
+      el.oRow.innerHTML = (m.relics || []).map((r) => `<button class="oi rl r${R[r.id]?.rarity ?? 0}" data-o="relic" data-id="${esc(r.id)}" aria-label="${esc(R[r.id]?.name || r.id)}">${R[r.id]?.icon || '🏺'}</button>`).join('')
+        + (m.boons || []).map((b) => `<button class="oi bn" data-o="boon" data-id="${esc(b.id)}" aria-label="${esc(B[b.id]?.name || b.id)}">${B[b.id]?.icon || '✦'}<sup>${b.lvl}</sup></button>`).join('');
+    }
+    el.kBadge.hidden = !m.king;
+    const o = m.offer, show = !!o && this.offerDismissed && !this.needKing();
+    if (el.bOffer.hidden === show) el.bOffer.hidden = !show;
+    if (o) this.setText('bo', el.bOffer, o.type === 'relic' ? '🏺 Choose a relic' : '🎁 Choose a boon');
+  }
+  updateIncoming() {
+    const el = this.el.incoming, show = this.phase === 'plan' && !!this.meta.king && !this.offerPending();
+    let list = show ? (this.game.preview?.() || []) : [];
+    const sig = list.map((x) => x.id + x.n).join();
+    if (this.sigs.inc !== sig + show) {
+      this.sigs.inc = sig + show; el.hidden = !list.length;
+      const E = this.game.data.enemies;
+      el.innerHTML = list.length ? '<span class="il">Incoming</span>' + list.map((x) => { const d = E[x.id] || {}; return `<button class="inc" data-e="${esc(x.id)}" style="--ec:${css(d.vis?.color ?? d.color, '#aa3322')}"><i>${d.icon || esc((d.name || x.id)[0].toUpperCase())}</i><b>×${x.n}</b></button>`; }).join('') : '';
+    }
+  }
+  /** Modal that the player cannot dismiss by tapping outside. */
+  stickyModal(html, cls) { const m = this.modal(html); m.classList.add(cls); const c = m.cloneNode(true); m.replaceWith(c); return c; }
+
+  showKingSelect() {
+    const g = this.game, m = this.meta, best = m.best?.round || 1;
+    const ul = g.unlockedKings?.();
+    const kings = Object.values(g.data.kings).sort((a, b) => (a.unlock || 0) - (b.unlock || 0));
+    const open = (k) => (ul ? ul.some((x) => (x?.id ?? x) === k.id) : (k.unlock || 0) <= best);
+    if (!this.kingSel || !kings.some((k) => k.id === this.kingSel && open(k))) this.kingSel = (kings.find(open) || {}).id || null;
+    const card = (k) => {
+      const ok = open(k), start = (k.start || []).map((s) => this.icon(s.id)).join(' ');
+      return `<button class="kcard${ok ? '' : ' lock'}${this.kingSel === k.id ? ' sel' : ''}" data-k="${esc(k.id)}" style="--kc:${css(k.color)};--ka:${css(k.accent, '#ffe3a0')}">
+        <span class="kh"><span class="kcrown">${ok ? '♛' : '🔒'}</span><span class="kn"><b>${esc(k.name)}</b><small>${esc(k.title || '')}</small></span>${ok ? '' : `<span class="ku">Reach round ${k.unlock}<br><small>best ${best}</small></span>`}</span>
+        <span class="kt">${esc(k.throne || k.desc || '')}</span>
+        <span class="ks"><span>❤ ${k.hp ?? '?'}</span><span>🪙 ${k.startGold ?? '?'}</span>${start ? `<span class="kst">${start}</span>` : ''}</span>
+        ${this.tagChips(k.favors, false)}</button>`;
+    };
+    const m2 = this.stickyModal(`<h2>Choose your king</h2>${this.kingBanner ? `<p class="kbn">${esc(this.kingBanner)}</p>` : ''}<p class="dimp">Best: round ${best} · each king bends the rules of the throne.</p><div class="klist">${kings.map(card).join('')}</div><div class="acts"><button class="btn primary" data-go ${this.kingSel ? '' : 'disabled'}>Crown this king</button></div>`, 'kingsel');
+    const sel = (id) => { this.kingSel = id; for (const c of m2.querySelectorAll('.kcard')) c.classList.toggle('sel', c.dataset.k === id); this.scene.setKing?.(this.kdef(id)); };
+    m2.querySelector('.klist').addEventListener('click', (e) => {
+      const c = e.target.closest('.kcard'); if (!c) return;
+      if (c.classList.contains('lock')) { const k = this.kdef(c.dataset.k); return this.toast(`Reach round ${k.unlock} to unlock (best: ${best})`, true); }
+      sel(c.dataset.k);
+    });
+    m2.querySelector('[data-go]').onclick = () => {
+      if (!this.kingSel) return;
+      const r = g.chooseKing(this.kingSel);
+      if (r === false || !this.meta.king) return this.toast(g.err || 'Cannot choose that king', true);
+      this.kingBanner = ''; this.kingSel = null; m2.remove(); this.cancelAll(); this.ctrl.save(); this.refresh(true);
+    };
+    if (this.kingSel) this.scene.setKing?.(this.kdef(this.kingSel));
+  }
+  showKingInfo() {
+    const k = this.kdef(); if (!k) return;
+    const mods = [['❤ HP', k.hp], ['⚡ Zap', k.zap], ['🪙 Start gold', k.startGold]].filter((x) => x[1] != null).map(([a, v]) => `<div>${a}: <b>${fmt(v)}</b></div>`).join('');
+    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">♛ ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Throne rule</b><br>${esc(k.throne || '')}</div><div class="stats kstats">${mods}</div>${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
+    m.querySelector('[data-ok]').onclick = () => m.remove();
+  }
+  showOwned(kind, id) {
+    const d = (kind === 'relic' ? this.game.data.relics : this.game.data.boons)?.[id]; if (!d) return;
+    const lvl = kind === 'boon' ? this.meta.boons?.find((b) => b.id === id)?.lvl || 1 : 0;
+    const desc = typeof d.desc === 'function' ? d.desc(lvl) : d.desc;
+    const tag = kind === 'relic' ? `<span class="rar r${d.rarity ?? 0}">${RARITIES[d.rarity ?? 0]}</span> relic` : `Boon · level <b>${lvl}</b>/${d.maxLvl || 3}`;
+    const m = this.modal(`<div class="hd2"><span class="big">${d.icon || '✦'}</span><div><h2>${esc(d.name)}</h2><div class="dimp">${tag}</div></div></div>${this.tagChips(d.tags, false)}<p>${esc(desc || '')}</p><div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
+    m.querySelector('[data-ok]').onclick = () => m.remove();
+  }
+  showOffer() {
+    const o = this.meta.offer, g = this.game, m = this.meta; if (!o) return;
+    const isRelic = o.type === 'relic', pool = (isRelic ? g.data.relics : g.data.boons) || {};
+    const cards = (o.choices || []).map((id, i) => {
+      const d = pool[id]; if (!d) return '';
+      let head, desc, rc;
+      if (isRelic) { rc = d.rarity ?? 0; head = `<span class="rar r${rc}">${RARITIES[rc]}</span>`; desc = d.desc; }
+      else { const lv = m.boons?.find((b) => b.id === id)?.lvl || 0; rc = 2; head = lv ? `<span class="lvl">Lv ${lv} → ${lv + 1}</span>` : '<span class="lvl new">New · Lv 1</span>'; desc = typeof d.desc === 'function' ? d.desc(lv + 1) : d.desc; }
+      return `<button class="ocard r${rc}" data-i="${i}"><span class="oic">${d.icon || '✦'}</span><span class="ob"><span class="on"><b>${esc(d.name)}</b> ${head}</span>${this.tagChips(d.tags, false)}<span class="od">${esc(desc || '')}</span></span></button>`;
+    }).join('');
+    const mo = this.stickyModal(`<h2>${isRelic ? '🏺 Choose a relic' : '🎁 Choose a boon'}</h2><p class="dimp">${isRelic ? 'Relics are permanent for this run.' : 'Boons grow stronger each time you pick them.'} Round ${o.round ?? m.round}.</p><div class="olist">${cards}</div><div class="acts"><button class="btn" data-later>Later</button><button class="btn" data-reroll>🎲 Reroll · 🪙${REROLL_OFFER}</button><button class="btn primary" data-take disabled>Pick one</button></div>`, 'offermodal');
+    const take = mo.querySelector('[data-take]'), rr = mo.querySelector('[data-reroll]');
+    rr.disabled = !!o.rerolled || m.gold < REROLL_OFFER;
+    mo.querySelector('.olist').addEventListener('click', (e) => {
+      const c = e.target.closest('.ocard'); if (!c) return; this.offerSel = +c.dataset.i;
+      for (const x of mo.querySelectorAll('.ocard')) x.classList.toggle('sel', x === c);
+      take.disabled = false; take.textContent = 'Take ' + (pool[o.choices[this.offerSel]]?.name || '');
+    });
+    take.onclick = () => {
+      if (this.offerSel == null) return;
+      const id = o.choices[this.offerSel];
+      if (g.pickOffer(this.offerSel) === false) return this.toast(g.err || 'Cannot pick that', true);
+      this.toast(`${pool[id]?.icon || ''} ${pool[id]?.name || id}`); this.offerSig = ''; mo.remove(); this.ctrl.save(); this.refresh(true);
+    };
+    rr.onclick = () => {
+      if (!g.rerollOffer?.()) return this.toast(`Reroll needs ${REROLL_OFFER} gold (one per offer)`, true);
+      this.ctrl.save(); this.offerSig = '';
+    };
+    mo.querySelector('[data-later]').onclick = () => { this.offerDismissed = true; mo.remove(); };
+  }
 
   // ------------------------------------------------------------------ banners / toasts / modals
   banner(text, kind = '', ms = 2200, sub = '') {
@@ -438,10 +609,10 @@ export class UI {
     this.el.toasts.appendChild(t); while (this.el.toasts.children.length > 4) this.el.toasts.firstChild.remove();
     setTimeout(() => t.remove(), 2700);
   }
-  closeModal() { const m = this.el.modals.lastChild; if (!m) return false; m.remove(); return true; }
+  closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Tap</b> a shop item for info; <b>drag</b> it onto a hex (or beside the board) to buy and place it. Tap a piece to rotate it; drag it onto the sell area to sell. You can only build <i>before</i> a fight.</li><li>Press <b>Start</b> and survive until the <b>gold marker</b>. Then the <b>⏳ hourglass</b> charges: press it to rewind time, keeping gold and board. Pieces standing next to a recipe partner (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b> into a higher rarity.</li><li>Every piece adds to one shared <b>💠 mana pool</b>; spellcasters spend it and fizzle when it is empty. <b>If the king falls, everything starts over.</b> Survive 120 seconds to win.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has a throne rule, starting pieces and a shop it favours. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. You can only build <i>before</i> a fight.</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }

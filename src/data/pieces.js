@@ -1,75 +1,9 @@
 // Time of Kings: piece definitions (6 hero bases, 15 item/feature bases, combined pieces made only by recipes).
 // Deterministic, no DOM/three. Behaviour lives in small factories (trap / aura / mines / strike / reflect).
 
-const rate = (p, base) => base / (1 + (p.buffs.rate || 0));
-const rng = (p) => 1 + (p.buffs.range || 0);
+import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=2804bbf';
+import { pieces2 } from './pieces2.js?v=2804bbf';
 
-/** Proximity trap / minefield: when a ground enemy is within `trigger`, burst `boom` radius for stat dmg. */
-function mines({ mul = 1, trigger = 0.9, boom = 1.6, every = 0.5, charges = Infinity, recharge = 5, status = null, color = 0xffaa33 }) {
-  return (g, p, dt) => {
-    const m = p.mem;
-    if (m.ch == null) { m.ch = charges; m.cd = 0; m.rt = 0; }
-    m.cd -= dt;
-    if (m.ch < charges) { m.rt += dt; if (m.rt >= recharge) { m.rt = 0; m.ch++; } }
-    if (m.cd > 0 || m.ch <= 0) return;
-    const tr = trigger * rng(p);
-    let hit = false;
-    for (const e of g.run.enemies) { if (e.dead || e.fly) continue; if (Math.hypot(e.x - p.x, e.z - p.z) - e.radius <= tr) { hit = true; break; } }
-    if (!hit) return;
-    m.cd = rate(p, every); m.ch -= 1;
-    const R = boom * rng(p), d = g.stat(p, 'dmg') * mul;
-    g.emit({ type: 'boom', x: p.x, z: p.z, r: R, color });
-    for (const e of g.enemiesNear(p.x, p.z, R)) { if (e.fly) continue; g.damageEnemy(e, d, p, { color }); if (status && !e.dead) g.applyStatus(e, status); }
-  };
-}
-
-/** Pulsing area: every `every` s hits (optional dmg) and applies a status to enemies within stats.range. */
-function aura({ every = 0.5, status = null, dmg = false, color = 0x88ccff, pulse = true, flyers = true }) {
-  return (g, p, dt) => {
-    const m = p.mem; m.cd = (m.cd ?? 0) - dt; if (m.cd > 0) return;
-    const R = g.stat(p, 'range'), list = g.enemiesNear(p.x, p.z, R).filter(e => flyers || !e.fly);
-    if (!list.length) { m.cd = 0.1; return; }
-    m.cd = rate(p, every);
-    const d = dmg ? g.stat(p, 'dmg') : 0;
-    if (pulse) g.emit({ type: 'nova', x: p.x, z: p.z, r: R, color });
-    for (const e of list) { if (d) g.damageEnemy(e, d, p, { color }); if (!e.dead && status) g.applyStatus(e, status); }
-  };
-}
-
-/** Lightning: every `every` s strike the nearest enemy in stats.range, forking to `forks` neighbours at 60% dmg. */
-function strike({ every = 3, forks = 0, color = 0xfff27a, mul = 1 }) {
-  return (g, p, dt) => {
-    const m = p.mem; m.cd = (m.cd ?? 1) - dt; if (m.cd > 0) return;
-    const t = g.nearestEnemy(p.x, p.z, g.stat(p, 'range')); if (!t) { m.cd = 0.15; return; }
-    m.cd = rate(p, every);
-    if (!p.def.attack && !g.spendMana(p)) return;
-    const d = g.stat(p, 'dmg') * mul, seen = new Set([t]);
-    g.emit({ type: 'zap', x: t.x, z: t.z, color }); g.damageEnemy(t, d, p, { color, pierceArmor: true });
-    let cur = t;
-    for (let i = 0; i < forks; i++) {
-      let nx = null, nd = 3; for (const e of g.run.enemies) { if (e.dead || seen.has(e)) continue; const dd = Math.hypot(e.x - cur.x, e.z - cur.z); if (dd < nd) { nd = dd; nx = e; } }
-      if (!nx) break; seen.add(nx); cur = nx; g.emit({ type: 'zap', x: nx.x, z: nx.z, color }); g.damageEnemy(nx, d * 0.6, p, { color, pierceArmor: true });
-    }
-  };
-}
-
-/** Retaliate + damage reduction when this piece is hit. */
-function thorns({ reduce = 0, mulDmg = 0.8, flat = 3 }) {
-  return (g, p, src, dmg) => {
-    if (src && src.def && src.maxHp !== undefined && !src.dead && !src.def.noThorns) g.damageEnemy(src, dmg * mulDmg + flat * (1 + 0.5 * (p.lvl - 1)), p, { color: 0x66cc44 });
-    return dmg * (1 - reduce);
-  };
-}
-
-const merge = (...fs) => (g, p, dt) => { for (const f of fs) f(g, p, dt); };
-const pulseHeal = ({ every = 2, amt = 6 }) => (g, p, dt) => {
-  const m = p.mem; m.cd = (m.cd ?? 0) - dt; if (m.cd > 0) return; m.cd = rate(p, every); const a = amt * (1 + 0.5 * (p.lvl - 1));
-  for (const n of g.neighbors(p)) if (n.hp < n.maxHp) { g.healPiece(n, a); g.emit({ type: 'heal', x: n.x, z: n.z }); }
-};
-
-const V = (shape, color, accent, h = 1, r = 0.45) => ({ shape, color, accent, h, r });
-const def = (id, name, icon, tier, kind, desc, vis, rest) => ({ id, name, icon, tier, kind, desc, vis, ...rest });
-const base = (cost) => ({ shop: true, cost: Math.round(cost * 1.5) }); // costs are 1.5x the original tuning
 
 export const pieces = {};
 const add = (d) => { pieces[d.id] = d; };
@@ -284,3 +218,35 @@ const SHAPES = { barricade: LINE2, spike_wall: LINE2, iron_gate: LINE3, razor_ga
 for (const [id, sh] of Object.entries(SHAPES)) pieces[id].shape = sh;
 pieces.barricade.stats.hp = 150;
 pieces.barricade.desc = 'Cheap solid wall that spans 2 hexes. Enemies must chew through it or walk around.';
+
+// =====================================================================================================
+// v2: merge new content, then retag everything to the contract taxonomy (exactly one ROLE tag, 0-2 THEME tags;
+// legacy tags the renderer reads - fire frost lightning holy thorns explosive gold tank siege life mythic - are kept).
+// =====================================================================================================
+Object.assign(pieces, pieces2);
+export const ROLES = ['melee', 'ranged', 'caster', 'trap', 'wall', 'support', 'summon', 'buff', 'ward'];
+export const THEMES = ['fire', 'frost', 'storm', 'holy', 'poison', 'shadow', 'plant', 'machine', 'gem', 'beast', 'blood'];
+const RETAG = { // id: [role, ...themes]
+  knight: ['melee'], archer: ['ranged'], mage: ['caster'], cleric: ['support', 'holy'], lancer: ['melee'], rogue: ['ranged'],
+  barricade: ['wall'], thorn_bush: ['wall', 'plant'], spike_trap: ['trap', 'machine'], mine: ['trap', 'machine'], whetstone: ['buff'], banner: ['buff'], lens: ['buff', 'gem'],
+  fire_oil: ['trap', 'fire'], frost_rune: ['support', 'frost'], magic_orb: ['ward', 'gem'], iron_charm: ['ward'], heart_crystal: ['ward', 'blood'], lightning_rod: ['caster', 'storm'],
+  bell: ['support'], coin_pot: ['buff'],
+  fire_archer: ['ranged', 'fire'], frost_archer: ['ranged', 'frost'], longbow: ['ranged'], ballista: ['ranged', 'machine'], pyromancer: ['caster', 'fire'], frost_mage: ['caster', 'frost'], stormcaller: ['caster', 'storm'],
+  duelist: ['melee'], bulwark: ['melee'], captain: ['melee'], lifebloom: ['support', 'holy', 'plant'], halberdier: ['melee'], flame_lance: ['melee', 'fire'],
+  trapper: ['ranged', 'machine'], assassin: ['ranged', 'poison', 'shadow'], cutpurse: ['ranged'],
+  spike_wall: ['wall', 'machine'], flame_trap: ['trap', 'fire'], minefield: ['trap', 'machine'], tesla_orb: ['ward', 'storm', 'machine'], life_orb: ['ward', 'blood'], iron_gate: ['wall'], forge: ['buff', 'fire', 'machine'],
+  dragonbow: ['ranged', 'fire'], tempest: ['caster', 'storm', 'frost'], thornwall: ['melee', 'plant'], saint: ['support', 'holy'], sarissa: ['melee'], bombardier: ['ranged', 'machine'],
+  steam_vent: ['trap', 'fire', 'frost'], aegis: ['ward', 'gem'], meteor_mage: ['caster', 'fire'], nightblade: ['ranged', 'shadow', 'frost'], razor_gate: ['wall', 'blood'], inferno_field: ['trap', 'fire'],
+  phoenix_bow: ['ranged', 'fire', 'holy'], chrono_mage: ['caster', 'storm', 'frost'], juggernaut: ['melee', 'machine'], archangel: ['support', 'holy'], dragoon_lance: ['melee', 'fire'], powder_master: ['ranged', 'machine', 'fire'],
+  storm_pit: ['trap', 'storm', 'frost'], sanctuary: ['ward', 'holy'], archmage: ['caster'],
+  mana_crystal: ['buff', 'gem'], conduit: ['buff'], arcanist: ['caster', 'gem'], runemage: ['caster', 'storm'], wellspring: ['support', 'holy'], mana_font: ['buff', 'frost'], arc_conductor: ['caster', 'storm', 'machine'],
+  prism_mage: ['caster', 'gem'], aether_core: ['ward', 'gem'], aegis_nexus: ['ward', 'gem'],
+  eternal_phoenix: ['ranged', 'fire', 'holy'], seraph_bastion: ['melee', 'holy'], world_ender: ['caster', 'fire'],
+};
+for (const [id, [role, ...themes]] of Object.entries(RETAG)) {
+  const d = pieces[id]; if (!d) throw new Error('retag: unknown piece ' + id);
+  const legacy = d.tags.filter(x => !ROLES.includes(x) && !THEMES.includes(x) && !['magic', 'ranged', 'melee'].includes(x));
+  d.tags = [role, ...themes, ...legacy];
+}
+// pieces without an explicit retag (all of pieces2) must already carry one role and at most two themes
+for (const d of Object.values(pieces)) if (!RETAG[d.id] && d.tags.filter(x => ROLES.includes(x)).length !== 1) throw new Error('tags: ' + d.id);

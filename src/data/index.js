@@ -1,7 +1,10 @@
-import { pieces } from './pieces.js?v=70c4d82';
-import { enemies as baseEnemies } from './enemies.js?v=70c4d82';
-import { recipes } from './recipes.js?v=70c4d82';
-import { buildTimeline } from './waves.js?v=70c4d82';
+import { pieces } from './pieces.js?v=2804bbf';
+import { enemies as baseEnemies } from './enemies.js?v=2804bbf';
+import { recipes } from './recipes.js?v=2804bbf';
+import { buildTimeline } from './waves.js?v=2804bbf';
+import { kings } from './kings.js?v=2804bbf';
+import { relics } from './relics.js?v=2804bbf';
+import { boons } from './boons.js?v=2804bbf';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.9, dmg: 1.2, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);
@@ -23,4 +26,4 @@ function withOpening(tl) {
   const opening = [-0.25, 0, 0.25, 0.5].map((o, i) => ({ t: 0, id: 'raider', ang: base + o, dist: 6.5 + (i % 2) * 0.8, hpMul: 1 }));
   return [...opening, ...tl];
 }
-export const data = { pieces, enemies, recipes, timeline: withOpening(dense(buildTimeline())) };
+export const data = { pieces, enemies, recipes, kings, relics, boons, timeline: withOpening(dense(buildTimeline())) };

@@ -1,10 +1,10 @@
 // Time of Kings: fixed-seed enemy timeline, 0..125 s. Deterministic.
-import { makeRng } from '../sim/rng.js?v=70c4d82';
+import { makeRng } from '../sim/rng.js?v=2804bbf';
 
 const A = Math.PI / 180;
 // Consistent flank angles (radians). 0 = +x.
 const MAIN = [200 * A, 320 * A, 80 * A];   // raiders/brutes/captains rotate over these three gates
-const ROT = { slinger: [260 * A, 20 * A], mage: [150 * A, 330 * A], wraith: [40 * A, 230 * A] };
+const ROT = { slinger: [260 * A, 20 * A], mage: [150 * A, 330 * A], wraith: [40 * A, 230 * A], bomber: [100 * A, 300 * A], necro: [60 * A, 250 * A] };
 
 // id, start, end, interval, base count, extra count per 10 s, angles (null = MAIN), spread (rad)
 const SCHEDULE = [
@@ -17,6 +17,11 @@ const SCHEDULE = [
   ['wraith',  56,   122, 8,   1, 0.4, ROT.wraith, 0.3],
   ['captain', 68,   122, 14,  1, 0.2, null, 0.15],
   ['warlock', 82,   120, 17,  1, 0.12, [270 * A, 100 * A], 0.15],
+  // v2 types (appended last so earlier types keep their random draws)
+  ['shieldbearer', 30, 121, 11, 1, 0.25, null, 0.2],
+  ['bomber',  52,   122, 12,  1, 0.3, ROT.bomber, 0.3],
+  ['necromancer', 74, 120, 20, 1, 0.1, ROT.necro, 0.15],
+  ['ogre',    88,   121, 16,  1, 0.1, null, 0.15],
 ];
 // colossus bosses: single spawns (plus a heavy escort of raiders handled by the raider schedule)
 const BOSSES = [[98, 0], [118, 180 * A]];
