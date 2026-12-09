@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=2804bbf';
-import { FX } from './fx.js?v=2804bbf';
-import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=2804bbf';
-import { installCombined } from './pieceModels.js?v=2804bbf';
+import * as H from '../sim/hex.js?v=f5e6b8b';
+import { FX } from './fx.js?v=f5e6b8b';
+import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=f5e6b8b';
+import { installCombined } from './pieceModels.js?v=f5e6b8b';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -117,7 +117,7 @@ export class Scene3D {
     const sc = this.scene = new THREE.Scene();
     sc.fog = new THREE.Fog(0x0b0812, 28, 70);
     this.cam = new THREE.PerspectiveCamera(36, 1, 0.1, 220);
-    this.view = { az: 0, el: 50 * Math.PI / 180, zoom: 1, shake: 0 };
+    this.view = { az: 0, el: 50 * Math.PI / 180, zoom: 1, shake: 0, px: 0, pz: 0 };
     this.aspect = 1; this.cw = 0; this.ch = 0;
     installCombined(game.data.pieces);
 
@@ -238,8 +238,15 @@ export class Scene3D {
   }
   cameraNudge(dx, dy) { this.view.az += dx * 0.006; this.view.el = clamp(this.view.el + dy * 0.004, 0.45, 1.3); }
   /** f > 1 moves the camera away, f < 1 closer. */
+  /** One-finger drag: slide the view over the ground (screen pixels in, world units out). */
+  pan(dx, dy) {
+    const v = this.view, d = this.fitDist() * v.zoom, k = (2 * d * Math.tan(this.cam.fov * Math.PI / 360)) / Math.max(1, this.ch);
+    const rx = Math.cos(v.az), rz = -Math.sin(v.az), fx = -Math.sin(v.az), fz = -Math.cos(v.az); // right and ground-forward (away from camera)
+    v.px -= (dx * rx - dy * fx / Math.max(0.35, Math.sin(v.el))) * k; v.pz -= (dx * rz - dy * fz / Math.max(0.35, Math.sin(v.el))) * k;
+    const m = Math.hypot(v.px, v.pz), L = 7; if (m > L) { v.px *= L / m; v.pz *= L / m; }
+  }
   zoom(f) { this.view.zoom = clamp(this.view.zoom * f, 0.45, 1.5); }
-  resetCamera() { this.view.az = 0; this.view.el = 50 * Math.PI / 180; this.view.zoom = 1; }
+  resetCamera() { this.view.px = 0; this.view.pz = 0; this.view.az = 0; this.view.el = 50 * Math.PI / 180; this.view.zoom = 1; }
   shake(amount = 0.3) { this.view.shake = Math.min(1.2, this.view.shake + amount); }
   _updateCamera(dt) {
     const v = this.view;
@@ -247,8 +254,9 @@ export class Scene3D {
     const d = this.fitDist() * v.zoom, el = v.el, az = v.az;
     v.shake *= Math.exp(-dt * 7);
     const s = v.shake * 0.35, sx = (Math.random() - 0.5) * s, sy = (Math.random() - 0.5) * s;
-    this.cam.position.set(Math.sin(az) * Math.cos(el) * d + sx, Math.sin(el) * d + sy, Math.cos(az) * Math.cos(el) * d);
-    this.cam.lookAt(0, 0.1, 0.0); this.cam.updateMatrixWorld();
+    this.cam.position.set(Math.sin(az) * Math.cos(el) * d + sx + v.px, Math.sin(el) * d + sy, Math.cos(az) * Math.cos(el) * d + v.pz);
+    this.cam.lookAt(v.px, 0.1, v.pz);
+    if (this.scene.fog) { this.scene.fog.near = d + 18; this.scene.fog.far = d + 60; } // fog follows the camera so zooming out never darkens the board this.cam.updateMatrixWorld();
   }
 
   // ------------------------------------------------------------------ picking
@@ -266,10 +274,12 @@ export class Scene3D {
   cellAt(clientX, clientY) { const c = this._planeCell(clientX, clientY); return c && !(c.q === 0 && c.r === 0) ? { q: c.q, r: c.r } : null; }
   pieceAt(clientX, clientY) {
     this._ray(clientX, clientY);
-    const hits = this.raycaster.intersectObjects(this.proxies, false);
-    if (hits.length) return hits[0].object.userData.uid;
-    const c = this._planeCell(clientX, clientY); if (!c) return null;
-    const l = this.game.inLayout(c.q, c.r); return l && this.pieceGroups.has(l.uid) ? l.uid : null;
+    const c = this._planeCell(clientX, clientY);
+    const l = c && this.game.inLayout(c.q, c.r); if (l && this.pieceGroups.has(l.uid)) return l.uid; // the space under the finger wins
+    const hits = this.raycaster.intersectObjects(this.proxies, false); // otherwise a tall model whose body is under the finger: nearest base to the touch
+    let best = null, bd = 1e9; const gp = this.groundPoint(clientX, clientY);
+    for (const h of hits) { const g = h.object.parent; const d = gp ? Math.hypot(g.position.x + h.object.position.x - gp.x, g.position.z + h.object.position.z - gp.z) : 0; if (d < bd) { bd = d; best = h.object.userData.uid; } }
+    return best;
   }
 
   // ------------------------------------------------------------------ editor state
@@ -389,7 +399,7 @@ export class Scene3D {
         g = new THREE.Group(); const info = this._cellInfo(l);
         const models = [], proxies = [], m0 = buildPiece(def, l.lvl); m0.userData = {};
         const bs = bigScale(def, info.cells.length), nModels = bs > 1 ? 1 : info.cells.length;
-        const geoP = this._proxyGeo || (this._proxyGeo = new THREE.CylinderGeometry(0.72, 0.72, 1.9, 6).translate(0, 0.95, 0)), matP = this._proxyMat || (this._proxyMat = new THREE.MeshBasicMaterial({ visible: false }));
+        const geoP = this._proxyGeo || (this._proxyGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.25, 6).translate(0, 0.62, 0)), matP = this._proxyMat || (this._proxyMat = new THREE.MeshBasicMaterial({ visible: false }));
         for (let i = 0; i < info.cells.length; i++) {
           if (i < nModels) { const m = i === 0 ? m0 : m0.clone(true); m.userData = { float: m.getObjectByName('float') }; if (bs > 1) m.scale.setScalar(bs); models.push(m); g.add(m); }
           const proxy = new THREE.Mesh(geoP, matP); proxy.userData.uid = l.uid; proxies.push(proxy); g.add(proxy); this.proxies.push(proxy);

@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=2804bbf';
-import { RARITIES, GOLD } from '../sim/sim.js?v=2804bbf';
+import * as H from '../sim/hex.js?v=f5e6b8b';
+import { RARITIES, GOLD } from '../sim/sim.js?v=f5e6b8b';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -127,7 +127,7 @@ export class UI {
     // canvas
     const cv = this.canvas;
     this.ptrs = new Map(); this.pinch = null;
-    cv.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; this.pinchT = performance.now(); this.down = null; if (this.held?.drag) this.setHeld(null); return; } if (this.ptrs.size > 2) return; } this.onCanvasDown(e); });
+    cv.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; this.pinchT = performance.now(); this.down = null; if (this.held?.drag) this.setHeld(null); return; } if (this.ptrs.size > 2) return; } this.onCanvasDown(e); });
     const endPtr = (e) => { if (this.ptrs.delete(e.pointerId) && this.ptrs.size < 2) this.pinch = null; };
     window.addEventListener('pointerup', endPtr); window.addEventListener('pointercancel', endPtr);
     cv.addEventListener('contextmenu', (e) => { e.preventDefault(); this.rotateCurrent(); });
@@ -164,7 +164,7 @@ export class UI {
   onMove(e) {
     if (this.ptrs?.has(e.pointerId)) {
       this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.pinch && this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y) || 1; this.scene.zoom?.(this.pinch.d / nd); this.pinch.d = nd; this.pinchT = performance.now(); return; }
+      if (this.pinch && this.ptrs.size === 2) { const [a, b] = [...this.ptrs.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; this.scene.zoom?.(this.pinch.d / nd); this.scene.cameraNudge?.(mx - this.pinch.mx, my - this.pinch.my); this.pinch.d = nd; this.pinch.mx = mx; this.pinch.my = my; this.pinchT = performance.now(); return; }
     }
     const d = this.down, sd = this.sd;
     if (sd && !sd.moved && Math.hypot(e.clientX - sd.x, e.clientY - sd.y) > 9) {
@@ -177,7 +177,7 @@ export class UI {
         if (d.uid && this.canEdit()) { this.held = { src: 'board', uid: d.uid, drag: true }; this.select(d.uid); }
         else d.camera = true;
       }
-      if (d.camera) { this.scene.cameraNudge?.(e.clientX - d.lx, e.clientY - d.ly); }
+      if (d.camera) { if (e.shiftKey || e.buttons & 4) this.scene.cameraNudge?.(e.clientX - d.lx, e.clientY - d.ly); else this.scene.pan?.(e.clientX - d.lx, e.clientY - d.ly); } // one finger / mouse pans; two fingers (or shift-drag) spin
       d.lx = e.clientX; d.ly = e.clientY;
     }
     this.pointer = { x: e.clientX, y: e.clientY };
@@ -258,6 +258,7 @@ export class UI {
   /** st = { phase, speed, view } */
   update(st) {
     this.phase = st.phase; this.speed = st.speed;
+    this.el.panel.classList.toggle('dragging', !!this.held?.drag); // the info card stays out of the way while dragging
     const g = this.game, m = this.meta, v = st.view, el = this.el;
     const target = g.target();
     // gold + round
@@ -535,7 +536,7 @@ export class UI {
       return `<button class="kcard${ok ? '' : ' lock'}${this.kingSel === k.id ? ' sel' : ''}" data-k="${esc(k.id)}" style="--kc:${css(k.color)};--ka:${css(k.accent, '#ffe3a0')}">
         <span class="kh"><span class="kcrown">${ok ? '♛' : '🔒'}</span><span class="kn"><b>${esc(k.name)}</b><small>${esc(k.title || '')}</small></span>${ok ? '' : `<span class="ku">Reach round ${k.unlock}<br><small>best ${best}</small></span>`}</span>
         <span class="kt">${esc(k.throne || k.desc || '')}</span>
-        <span class="ks"><span>❤ ${k.hp ?? '?'}</span><span>🪙 ${k.startGold ?? '?'}</span>${start ? `<span class="kst">${start}</span>` : ''}</span>
+        <span class="ks"><span>❤ ${k.hp ?? '?'}</span><span>⚡ ${k.zap ?? '?'}</span><span>💠 ${20 + (k.mods?.manaPool || 0)}</span><span>🪙 ${k.startGold ?? '?'}</span>${start ? `<span class="kst">${start}</span>` : ''}</span>
         ${this.tagChips(k.favors, false)}</button>`;
     };
     const m2 = this.stickyModal(`<h2>Choose your king</h2>${this.kingBanner ? `<p class="kbn">${esc(this.kingBanner)}</p>` : ''}<p class="dimp">Best: round ${best} · each king bends the rules of the throne.</p><div class="klist">${kings.map(card).join('')}</div><div class="acts"><button class="btn primary" data-go ${this.kingSel ? '' : 'disabled'}>Crown this king</button></div>`, 'kingsel');
@@ -555,8 +556,8 @@ export class UI {
   }
   showKingInfo() {
     const k = this.kdef(); if (!k) return;
-    const mods = [['❤ HP', k.hp], ['⚡ Zap', k.zap], ['🪙 Start gold', k.startGold]].filter((x) => x[1] != null).map(([a, v]) => `<div>${a}: <b>${fmt(v)}</b></div>`).join('');
-    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">♛ ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Throne rule</b><br>${esc(k.throne || '')}</div><div class="stats kstats">${mods}</div>${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
+    const mods = [['❤ HP', k.hp], ['⚡ King damage', k.zap], ['⏱ Zap rate', k.zapRate], ['🛡 Armor', k.mods?.kingArmor ? Math.round(k.mods.kingArmor * 100) + '%' : null], ['💠 Mana pool', 20 + (k.mods?.manaPool || 0)], ['💠 Mana regen', k.mods?.manaRegen ? (k.mods.manaRegen > 0 ? '+' : '') + k.mods.manaRegen + '/s' : null], ['🪙 Start gold', k.startGold]].filter((x) => x[1] != null).map(([a, v]) => `<div>${a}: <b>${fmt(v)}</b></div>`).join('');
+    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">♛ ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Style</b><br>${esc(k.throne || '')}</div><div class="stats kstats">${mods}</div>${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
     m.querySelector('[data-ok]').onclick = () => m.remove();
   }
   showOwned(kind, id) {
@@ -612,7 +613,7 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has a throne rule, starting pieces and a shop it favours. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. You can only build <i>before</i> a fight.</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. You can only build <i>before</i> a fight.</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }

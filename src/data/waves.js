@@ -1,5 +1,5 @@
 // Time of Kings: fixed-seed enemy timeline, 0..125 s. Deterministic.
-import { makeRng } from '../sim/rng.js?v=2804bbf';
+import { makeRng } from '../sim/rng.js?v=f5e6b8b';
 
 const A = Math.PI / 180;
 // Consistent flank angles (radians). 0 = +x.

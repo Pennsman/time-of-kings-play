@@ -1,8 +1,8 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=2804bbf';
-import { data } from './data/index.js?v=2804bbf';
-import { Scene3D } from './render/scene.js?v=2804bbf';
-import { UI } from './ui/ui.js?v=2804bbf';
+import { Game, DT } from './sim/sim.js?v=f5e6b8b';
+import { data } from './data/index.js?v=f5e6b8b';
+import { Scene3D } from './render/scene.js?v=f5e6b8b';
+import { UI } from './ui/ui.js?v=f5e6b8b';
 
 const SAVE_KEY = 'timeofkings.v3';
 const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.chooseKing === 'function';

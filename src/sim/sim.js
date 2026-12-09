@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=2804bbf';
-import * as H from './hex.js?v=2804bbf';
+import { makeRng } from './rng.js?v=f5e6b8b';
+import * as H from './hex.js?v=f5e6b8b';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -422,7 +422,8 @@ export class Game {
     if (exclude.length) { const f = ids.filter(id => !exclude.includes(id)); if (f.length >= Math.min(3, ids.length)) ids = f; }
     const owned = (type === 'relic' ? m.relics.map(r => r.id) : m.boons.map(b => b.id + b.lvl)).join(',');
     const rng = makeRng(Game.hash(`${type}|${m.round}|${m.king}|${owned}|${salt}`));
-    const pool = ids.map(id => { const rar = src[id].rarity || 0; return { id, w: type === 'relic' ? (rar <= 1 + m.round / 3 ? 1 : 0.3) : 1 }; });
+    const fav = this.kingDef?.()?.favors || [];
+    const pool = ids.map(id => { const d = src[id], rar = d.rarity || 0; let w = type === 'relic' ? (rar <= 1 + m.round / 3 ? 1 : 0.3) : 1; if (fav.length && (d.tags || []).some(t => fav.includes(t))) w *= 2.5; if (d.only && d.only === m.king) w *= 2; return { id, w }; });
     const out = [];
     while (out.length < 3 && pool.length) { let tot = 0; for (const c of pool) tot += c.w; let x = rng() * tot, k = 0; for (; k < pool.length - 1; k++) { x -= pool[k].w; if (x < 0) break; } out.push(pool.splice(k, 1)[0].id); }
     return out;
