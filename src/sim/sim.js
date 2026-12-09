@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=ff41514';
-import * as H from './hex.js?v=ff41514';
+import { makeRng } from './rng.js?v=829efd4';
+import * as H from './hex.js?v=829efd4';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -8,13 +8,15 @@ export const SPAWN_DIST = 15;
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 export const BASE_MANA = 20;
 // economy: gold comes from kills and a flat clear bonus (no income for merely surviving). Kills after the hourglass is charged pay less.
-export const GOLD = { start: 110, kill: 1, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 8 };
+export const GOLD = { start: 110, kill: 1, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 6, rerollStep: 2 };
 // Gold: an enemy (one slot in the wave timeline) pays its bounty only the FIRST time it is killed in a run (repeat kills pay GOLD.repeat of it).
 // The round-clear bonus is a flat, steadily growing amount: bonusBase + bonusPer * round (round 1 = 20, round 2 = 22, ...).
 export const targetFor = (round) => Math.min(MAX_T, 10 + 5 * (round - 1));
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const PIECE_R = 0.72;
 /** Melee heroes patrol a zone around their tile: they walk out to an enemy inside it, and walk home when it is clear. */
+/** Turret projectiles hit anything in their path, your own pieces included, at this fraction of their damage. */
+export const FRIENDLY_FIRE = 0.6;
 export const LEASH = { zone: 2.6, maxRange: 2.6, speed: 3.4, aggro: 2.5 };
 /** rotate an axial offset by k sixth-turns (clockwise on screen, matches DIRS order) */
 export const rotOff = (o, k) => { let [q, r] = o; for (let i = 0; i < ((k % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return [q, r]; };
@@ -44,7 +46,7 @@ export class Game {
     this.newRun();
     this.rollShop(true);
   }
-  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {}, carry: 0, tiles: [] }; }
+  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {}, carry: 0, tiles: [], keep: [] }; }
   /** True while a king must be chosen (king data exists but meta.king is null). */
   needKing() { return this.meta.king == null && Object.keys(this.kings).length > 0; }
   /** Edits (buy, place, move, rotate, upgrade, sell) are only possible before the fight starts, with no king-select or offer pending. */
@@ -202,7 +204,7 @@ export class Game {
   /** Fire a projectile. side 'p' (player) hits enemies on the way; side 'e' flies to (tx,tz) and hits what is there. */
   shoot(o) {
     const dx = o.tx - o.x, dz = o.tz - o.z, d = Math.hypot(dx, dz) || 1, sp = o.speed || 12;
-    this.run.projs.push({ side: o.side || 'p', x: o.x, z: o.z, vx: dx / d * sp, vz: dz / d * sp, tx: o.tx, tz: o.tz, dmg: o.dmg, splash: o.splash || 0, pierce: o.pierce || 0, life: o.life ?? (d / sp + 0.6), color: o.color || 0xffffff, src: o.src || null, status: o.status || null, hit: new Set(), kind: o.kind || 'bolt', hitKing: !!o.hitKing, chain: o.chain || 0 });
+    this.run.projs.push({ side: o.side || 'p', x: o.x, z: o.z, vx: dx / d * sp, vz: dz / d * sp, tx: o.tx, tz: o.tz, dmg: o.dmg, splash: o.splash || 0, pierce: o.pierce || 0, life: o.life ?? (d / sp + 0.6), color: o.color || 0xffffff, src: o.src || null, status: o.status || null, hit: new Set(), kind: o.kind || 'bolt', hitKing: !!o.hitKing, chain: o.chain || 0, ff: !!o.ff });
   }
 
   // ---------- board / meta ----------
@@ -231,7 +233,10 @@ export class Game {
   upgradeCost(l) { return Math.ceil(this.priceOf(l.id) * 0.7 * l.lvl) + 4; }
   sellValue(l) { return Math.floor(l.inv * (0.7 + this.mod('sellRate'))); }
   shopSlots() { return Math.max(1, Math.min(8, 5 + Math.round(this.mod('shopSlots')))); }
-  rerollCost() { return Math.max(0, GOLD.reroll + this.mod('rerollCost')); }
+  /** Reroll price: starts at 6 each round and rises by 2 with every reroll in that round. */
+  rerollCost() { return Math.max(0, GOLD.reroll + GOLD.rerollStep * (this.meta.rolls || 0) + this.mod('rerollCost')); }
+  /** Held shop slots survive rerolls (and new rounds) until bought. */
+  toggleKeep(i) { const m = this.meta; if (!m.shop[i]) return false; m.keep = m.keep || []; m.keep[i] = !m.keep[i]; return true; }
   /** Shop weight of a piece def this round (0 = not offered). */
   shopWeight(d) {
     const m = this.meta, rar = d.rarity || 0;
@@ -245,9 +250,10 @@ export class Game {
   rollShop(first) {
     const m = this.meta; const rng = makeRng(m.round * 977 + m.rolls * 31 + 7);
     const pool = []; for (const [id, d] of Object.entries(this.data.pieces)) if (d.shop) { const w = this.shopWeight(d); if (w > 0) pool.push({ id, w }); }
-    const pick = [];
-    for (let i = 0, n = this.shopSlots(); i < n && pool.length; i++) { let tot = 0; for (const c of pool) tot += c.w; let x = rng() * tot, k = 0; for (; k < pool.length - 1; k++) { x -= pool[k].w; if (x < 0) break; } pick.push(pool.splice(k, 1)[0].id); }
-    m.shop = pick; this.fire('shop', m.shop);
+    const pick = []; const keep = m.keep || (m.keep = []);
+    for (let i = 0; i < this.shopSlots(); i++) { if (keep[i] && m.shop[i]) { pick[i] = m.shop[i]; const k = pool.findIndex(c => c.id === m.shop[i]); if (k >= 0) pool.splice(k, 1); } else keep[i] = false; }
+    for (let i = 0, n = this.shopSlots(); i < n && pool.length; i++) { if (pick[i]) continue; let tot = 0; for (const c of pool) tot += c.w; let x = rng() * tot, k = 0; for (; k < pool.length - 1; k++) { x -= pool[k].w; if (x < 0) break; } pick[i] = pool.splice(k, 1)[0].id; }
+    m.shop = Array.from(pick, (x) => x || null); this.fire('shop', m.shop);
   }
   reroll() { const c = this.rerollCost(); if (this.meta.gold < c || !this.editable()) return false; this.meta.gold -= c; this.meta.rolls++; this.rollShop(); return true; }
   outwardRot(q, r) { const x = H.cellX(q, r), z = H.cellZ(q, r); return ((Math.round(Math.atan2(z, x) / (Math.PI / 3)) % 6) + 6) % 6; }
@@ -284,7 +290,7 @@ export class Game {
     const c = this.priceOf(id); if (this.meta.gold < c) { this.err = 'Not enough gold'; return null; }
     const spot = this.placementFor(id, q, r, rot, gx, gz);
     if (!spot) { this.err = 'No room on the board for that'; return null; }
-    this.meta.gold -= c; this.meta.shop[i] = null;
+    this.meta.gold -= c; this.meta.shop[i] = null; if (this.meta.keep) this.meta.keep[i] = false;
     const l = { uid: this.meta.uidN++, id, q: spot.q, r: spot.r, rot: spot.rot, lvl: 1, inv: c };
     this.meta.layout.push(l); this.recompute(); return l;
   }
@@ -380,6 +386,7 @@ export class Game {
       const ox = fresh ? 0 : (p.ox || 0), oz = fresh ? 0 : (p.oz || 0); p.hx = p.x; p.hz = p.z; p.ox = ox; p.oz = oz;
       if (ox || oz) { for (const c of p.cells) { c.x += ox; c.z += oz; } p.x += ox; p.z += oz; }
       p.mobile = def.attack?.type === 'melee' && (def.stats?.range ?? 9) <= LEASH.maxRange;
+      p.zr = def.leash ?? LEASH.zone; const fa = H.dirAngle(l.rot); p.zx = p.hx + Math.cos(fa) * p.zr * 0.4; p.zz = p.hz + Math.sin(fa) * p.zr * 0.4; // zone: circle shifted forward
       p._fresh = fresh; pieces.push(p);
     }
     const at = new Map(); for (const p of pieces) for (const c of p.cells) at.set(H.key(c.q, c.r), p);
@@ -534,7 +541,9 @@ export class Game {
     if (run.tick % 6 === 0) { run.frames.push(this.frame()); }
   }
   spawn(s, slot) {
-    const def = this.data.enemies[s.id]; if (!def) return; const run = this.run; const a = s.ang + run.rng.range(-0.08, 0.08);
+    const def = this.data.enemies[s.id]; if (!def) return; const run = this.run;
+    let base = s.ang; if (s.wv !== undefined) { const m = this.meta; base = makeRng(Game.hash(`ang|${m.round}|${m.best?.runs || 1}|${s.wv}`))() * Math.PI * 2 + (s.ang - s.a0); } // each wave comes from a random flank, new every round
+    const a = base + run.rng.range(-0.08, 0.08);
     const e = { id: run.nextId++, slot, defId: s.id, def, x: Math.cos(a) * (s.dist || SPAWN_DIST), z: Math.sin(a) * (s.dist || SPAWN_DIST), gold: s.gold ?? def.bounty ?? 1, hp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), maxHp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, poison: 0, poisonUntil: 0, bleed: 0, bleedUntil: 0, weak: 0, weakUntil: 0, curseUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
     if (def.onSpawn) def.onSpawn(this, e); run.enemies.push(e);
   }
@@ -547,12 +556,13 @@ export class Game {
   /** Mobile melee: step toward the nearest enemy inside the leash zone (or home when none). */
   meleeMove(p) {
     let tgt = null, bd = 1e9; const A = p.def.attack, reach = Math.max(0.6, (this.stat(p, 'range') || 1.5) * 0.7);
-    for (const e of this.run.enemies) { if (e.dead || (A.ground && e.fly)) continue; const dh = Math.hypot(e.x - p.hx, e.z - p.hz) - e.radius; if (dh > LEASH.zone) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; tgt = e; } }
+    for (const e of this.run.enemies) { if (e.dead || (A.ground && e.fly)) continue; const dh = Math.hypot(e.x - p.zx, e.z - p.zz) - e.radius; if (dh > p.zr) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; tgt = e; } }
     let gx = p.hx, gz = p.hz, stop = 0.05;
     if (tgt) { gx = tgt.x; gz = tgt.z; stop = reach + tgt.radius; }
     const dx = gx - p.x, dz = gz - p.z, d = Math.hypot(dx, dz); if (d <= stop) { if (!tgt) p.face = undefined; return; }
     const st = Math.min(d - stop, LEASH.speed * DT); let nx = p.x + dx / d * st, nz = p.z + dz / d * st;
     const kd = Math.hypot(nx, nz); if (kd < 1.15) { nx *= 1.15 / (kd || 1); nz *= 1.15 / (kd || 1); }
+    const zd = Math.hypot(nx - p.zx, nz - p.zz); if (zd > p.zr) { nx = p.zx + (nx - p.zx) / zd * p.zr; nz = p.zz + (nz - p.zz) / zd * p.zr; }
     const mx = nx - p.x, mz = nz - p.z; if (!mx && !mz) return;
     p.x = nx; p.z = nz; p.ox = p.x - p.hx; p.oz = p.z - p.hz; for (const c of p.cells) { c.x += mx; c.z += mz; } p.face = Math.atan2(dz, dx);
   }
@@ -580,7 +590,7 @@ export class Game {
       default: { // 'shot' | 'lob'
         const spread = A.shots || 1;
         for (let i = 0; i < spread; i++) { const off = (i - (spread - 1) / 2) * 0.22; const ang = Math.atan2(tgt.z - p.z, tgt.x - p.x) + off; const dd = Math.hypot(tgt.x - p.x, tgt.z - p.z) || 1;
-          this.shoot({ side: 'p', x: p.x, z: p.z, tx: p.x + Math.cos(ang) * dd, tz: p.z + Math.sin(ang) * dd, dmg, speed: A.speed || 13, pierce: A.pierce || 0, splash: A.splash || 0, color: col, src: p, status: st, kind: A.type === 'lob' ? 'lob' : 'bolt', life: A.type === 'lob' ? dd / (A.speed || 9) : undefined, chain: A.chain || 0 }); }
+          this.shoot({ side: 'p', x: p.x, z: p.z, tx: p.x + Math.cos(ang) * dd, tz: p.z + Math.sin(ang) * dd, dmg, speed: A.speed || 13, pierce: A.pierce || 0, splash: A.splash || 0, ff: def.kind === 'turret', color: col, src: p, status: st, kind: A.type === 'lob' ? 'lob' : 'bolt', life: A.type === 'lob' ? dd / (A.speed || 9) : undefined, chain: A.chain || 0 }); }
       }
     }
   }
@@ -637,7 +647,10 @@ export class Game {
       pr.x += pr.vx * DT; pr.z += pr.vz * DT; pr.life -= DT; let dead = pr.life <= 0;
       if (pr.side === 'p') {
         if (pr.kind === 'lob') { if (pr.life <= 0) this.splashAt(pr, pr.tx, pr.tz); }
-        else for (const e of run.enemies) { if (e.dead || pr.hit.has(e)) continue; if (Math.hypot(e.x - pr.x, e.z - pr.z) < e.radius + 0.25) { pr.hit.add(e); if (pr.splash) this.splashAt(pr, pr.x, pr.z); else { this.damageEnemy(e, pr.dmg, pr.src, { color: pr.color }); if (pr.status) this.applyStatus(e, pr.status); } if (pr.pierce-- <= 0) { dead = true; break; } } }
+        else {
+          if (pr.ff) for (const q of run.pieces) { if (q.dead || q === pr.src || pr.hit.has(q) || q.def.tags?.includes('trap')) continue; if (!q.cells.some(c => Math.hypot(c.x - pr.x, c.z - pr.z) < PIECE_R * 0.8 + 0.2)) continue; pr.hit.add(q); this.damagePiece(q, pr.dmg * FRIENDLY_FIRE, pr.src); if (pr.pierce-- <= 0) { dead = true; break; } }
+          if (!dead) for (const e of run.enemies) { if (e.dead || pr.hit.has(e)) continue; if (Math.hypot(e.x - pr.x, e.z - pr.z) < e.radius + 0.25) { pr.hit.add(e); if (pr.splash) this.splashAt(pr, pr.x, pr.z); else { this.damageEnemy(e, pr.dmg, pr.src, { color: pr.color }); if (pr.status) this.applyStatus(e, pr.status); } if (pr.pierce-- <= 0) { dead = true; break; } } }
+        }
       } else {
         if (Math.hypot(pr.tx - pr.x, pr.tz - pr.z) < 0.4 || pr.life <= 0) {
           dead = true;
@@ -649,5 +662,5 @@ export class Game {
     }
     run.projs = keep;
   }
-  splashAt(pr, x, z) { this.emit({ type: 'boom', x, z, r: pr.splash || 1.2, color: pr.color }); for (const e of this.enemiesNear(x, z, pr.splash || 1.2)) { this.damageEnemy(e, pr.dmg, pr.src, { color: pr.color }); if (pr.status) this.applyStatus(e, pr.status); } }
+  splashAt(pr, x, z) { this.emit({ type: 'boom', x, z, r: pr.splash || 1.2, color: pr.color }); for (const e of this.enemiesNear(x, z, pr.splash || 1.2)) { this.damageEnemy(e, pr.dmg, pr.src, { color: pr.color }); if (pr.status) this.applyStatus(e, pr.status); } if (pr.ff) for (const q of this.piecesNear(x, z, pr.splash || 1.2)) if (q !== pr.src) this.damagePiece(q, pr.dmg * FRIENDLY_FIRE, pr.src); }
 }

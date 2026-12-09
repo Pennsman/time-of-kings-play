@@ -1,8 +1,8 @@
 // Time of Kings: piece definitions (6 hero bases, 15 item/feature bases, combined pieces made only by recipes).
 // Deterministic, no DOM/three. Behaviour lives in small factories (trap / aura / mines / strike / reflect).
 
-import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=ff41514';
-import { pieces2 } from './pieces2.js?v=ff41514';
+import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=829efd4';
+import { pieces2 } from './pieces2.js?v=829efd4';
 
 
 export const pieces = {};

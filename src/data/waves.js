@@ -1,5 +1,5 @@
 // Time of Kings: fixed-seed enemy timeline, 0..125 s. Deterministic.
-import { makeRng } from '../sim/rng.js?v=ff41514';
+import { makeRng } from '../sim/rng.js?v=829efd4';
 
 const A = Math.PI / 180;
 // Consistent flank angles (radians). 0 = +x.
@@ -36,11 +36,11 @@ export function buildTimeline() {
       const ang0 = angs ? angs[gi % angs.length] : MAIN[(gi + si) % MAIN.length];
       for (let j = 0; j < Math.max(1, n); j++) {
         const off = n > 1 ? (j / (n - 1) - 0.5) * 2 * spread : 0;
-        out.push({ t: Math.min(124.9, +(t + j * 0.25 + rng.range(0, 0.15)).toFixed(3)), id, ang: +(ang0 + off).toFixed(4) });
+        out.push({ t: Math.min(124.9, +(t + j * 0.25 + rng.range(0, 0.15)).toFixed(3)), id, ang: +(ang0 + off).toFixed(4), a0: +ang0.toFixed(4), wv: si * 1000 + gi });
       }
     }
   });
-  for (const [t, ang] of BOSSES) out.push({ t, id: 'colossus', ang });
+  for (const [t, ang] of BOSSES) out.push({ t, id: 'colossus', ang, a0: ang, wv: 90000 + (t | 0) });
   out.sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : a.id > b.id ? 1 : a.ang - b.ang));
   return out;
 }

@@ -1,10 +1,10 @@
-import { pieces } from './pieces.js?v=ff41514';
-import { enemies as baseEnemies } from './enemies.js?v=ff41514';
-import { recipes } from './recipes.js?v=ff41514';
-import { buildTimeline } from './waves.js?v=ff41514';
-import { kings } from './kings.js?v=ff41514';
-import { relics } from './relics.js?v=ff41514';
-import { boons } from './boons.js?v=ff41514';
+import { pieces } from './pieces.js?v=829efd4';
+import { enemies as baseEnemies } from './enemies.js?v=829efd4';
+import { recipes } from './recipes.js?v=829efd4';
+import { buildTimeline } from './waves.js?v=829efd4';
+import { kings } from './kings.js?v=829efd4';
+import { relics } from './relics.js?v=829efd4';
+import { boons } from './boons.js?v=829efd4';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.0, dmg: 0.85, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);
@@ -27,7 +27,9 @@ function dense(tl) {
 // all from the first flank, so the player can see where to build.
 function withOpening(tl) {
   const first = tl.find((e) => e.id === 'raider') || tl[0]; const base = first.ang;
-  const opening = [-0.25, 0, 0.25, 0.5].map((o, i) => ({ t: 0, id: 'raider', ang: base + o, dist: 6.5 + (i % 2) * 0.8, hpMul: 1 }));
+  const opening = [-0.25, 0, 0.25, 0.5].map((o, i) => ({ t: 0, id: 'raider', ang: base + o, a0: base, wv: 'open', dist: 6.5 + (i % 2) * 0.8, hpMul: 1 }));
+  // Early spawns start close and step out to the full spawn distance, so arrivals follow the opening wave without a lull.
+  for (const s of tl) { const sp = baseEnemies[s.id]?.speed || 1.6, d = 6.5 + 0.25 * sp * s.t; if (d < 15 && !s.dist) s.dist = +d.toFixed(2); }
   return [...opening, ...tl];
 }
 // Kill gold is normalised per 5 s window of the timeline: enemy count and bounty both climb, but the gold a window can pay grows only gently
@@ -39,4 +41,19 @@ function priceSlots(tl) {
   for (const s of tl) { s.gold = (WIN_GOLD.base + WIN_GOLD.step * s.w) * s.raw / wins.get(s.w); }
   return tl;
 }
+// Melee heroes defend a full circle and roam a leash zone (radius `leash`, centred a little in front of home). Guards roam little, brave types roam far.
+export const LEASH_MAX_RANGE = 2.6;
+const BRAVE = new Set(['warlord_cleaver', 'wolf_pup', 'dire_wolf', 'pack_leader', 'cinder_hound', 'werewolf', 'crusader', 'blood_knight', 'thunder_knight', 'duelist', 'captain', 'fenrir', 'bone_colossus']);
+for (const [id, d] of Object.entries(pieces)) {
+  if (d.attack?.type === 'melee' && (d.stats?.range ?? 9) <= LEASH_MAX_RANGE) {
+    d.arc = 360;
+    d.leash = d.leash ?? (BRAVE.has(id) ? 3.2 : (d.tags?.includes('tank') || (d.stats.hp ?? 0) >= 300) ? 1.2 : 2.0);
+  }
+}
+// Items are fragile: buffs, auras and economy pieces die in a hit or two, so tuck them away behind the line.
+for (const [id, d] of Object.entries(pieces)) {
+  if (!d.stats || d.attack || d.solid) continue;
+  if (d.kind === 'item' || d.kind === 'buff' || d.kind === 'aura') d.stats.hp = Math.max(4, Math.round(d.stats.hp * 0.15));
+}
+if (pieces.coin_pot) pieces.coin_pot.stats.hp = 5;
 export const data = { pieces, enemies, recipes, kings, relics, boons, timeline: priceSlots(withOpening(dense(buildTimeline()))) };

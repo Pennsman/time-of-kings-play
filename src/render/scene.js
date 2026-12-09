@@ -1,9 +1,9 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=ff41514';
-import { FX } from './fx.js?v=ff41514';
-import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=ff41514';
-import { installCombined } from './pieceModels.js?v=ff41514';
+import * as H from '../sim/hex.js?v=829efd4';
+import { FX } from './fx.js?v=829efd4';
+import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=829efd4';
+import { installCombined } from './pieceModels.js?v=829efd4';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -583,7 +583,8 @@ export class Scene3D {
     for (const m of this.footprint) m.visible = false;
     if (sel) {
       const def = game.data.pieces[sel.id]; const range = selP ? game.stat(selP, 'range') : (def.stats?.range || 0);
-      this.rangeSel.set(sinfo.cx, sinfo.cz, sel.rot, range, def.arc || 360, 0xffdd88);
+      if (def.leash && !(selP && game.run.t > 0)) { const fa = H.dirAngle(sel.rot); this.rangeSel.set(sinfo.cx + Math.cos(fa) * def.leash * 0.4, sinfo.cz + Math.sin(fa) * def.leash * 0.4, 0, def.leash + 0.4, 360, 0xffdd88); } // roaming zone
+      else this.rangeSel.set(sinfo.cx, sinfo.cz, sel.rot, range, def.arc || 360, 0xffdd88);
       const cells = new Set(); // adjacency footprint
       if (def.adj) for (const rel of SIDES[def.adj.to || 'all']) cells.add((rel + sel.rot) % 6);
       if (def.attack?.type === 'heal') for (let d = 0; d < 6; d++) cells.add(d);

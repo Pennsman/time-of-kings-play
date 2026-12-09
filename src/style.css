@@ -162,9 +162,13 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 .shopslot .nm { font-size: 9.5px; height: 2.2em; }
 .rerollslot { flex: 0 0 46px; width: 46px; }
 .shop.locked .shopslot { opacity: .5; }
-.mbar { position: relative; height: 16px; flex: 1; border-radius: 9px; background: rgba(20, 30, 60, .8); border: 1px solid #2f5ea8; overflow: hidden; }
+.mbar { position: relative; height: 24px; margin-top: 4px; border-radius: 8px; background: rgba(20, 30, 60, .8); border: 1px solid #2f5ea8; overflow: hidden; }
 .mbar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#59b6ff, #2d6fd6); width: 0; }
-.mbar span { position: relative; font-size: 11px; font-weight: 700; padding-left: 8px; line-height: 14px; text-shadow: 0 1px 2px #000; }
+.mbar span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+.shopslot .hold { position: absolute; right: 2px; top: 0; font-size: 13px; line-height: 1; padding: 4px; opacity: .35; filter: grayscale(1); cursor: pointer; }
+.shopslot .hold.on { opacity: 1; filter: none; }
+.shopslot.kept, .shopslot:has(.hold.on) { border-color: #6fb3ff; }
+.fight #shop, .fight #panel { display: none !important; }
 .row.mana { display: flex; margin-top: 2px; }
 .panel .note.mana { color: #8fc8ff; } .panel .note.fuse { color: #ffd34d; }
 

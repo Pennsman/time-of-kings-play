@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=ff41514';
-import { RARITIES, GOLD } from '../sim/sim.js?v=ff41514';
+import * as H from '../sim/hex.js?v=829efd4';
+import { RARITIES, GOLD } from '../sim/sim.js?v=829efd4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -59,9 +59,8 @@ export class UI {
       <div class="row top">
         <div class="chip gold" id="gold">🪙 <b>0</b></div>
         <div class="chip" id="round">Round <b>1</b> · <span>10s</span></div>
-        <div class="king"><div class="bar hp" title="King"><i class="hp"></i><i class="sh"></i><span>👑</span></div></div>
+        <div class="king"><div class="bar hp" title="King"><i class="hp"></i><i class="sh"></i><span>👑</span></div><div class="mbar mana"><i></i><span id="mTxt">💠 0/0</span></div></div>
       </div>
-      <div class="row mana"><div class="mbar"><i></i><span id="mTxt">💠 0/0</span></div></div>
       <div class="row owned" id="owned"><button class="kbadge" id="kBadge" aria-label="King info">♛</button><div class="orow" id="oRow"></div><button class="btn pulse" id="bOffer" hidden>Choose a boon</button></div>
       <div class="row timer"><div class="tbar"><i></i><u></u></div><span id="tTxt">0.0 / 10s</span></div>
       <div class="row ctrls">
@@ -114,10 +113,12 @@ export class UI {
 
     // shop: tap = info, drag onto the board (or the area around it) = buy
     el.shop.addEventListener('click', (e) => {
+      const hb = e.target.closest('[data-hold]'); if (hb) { if (this.game.toggleKeep(+hb.dataset.hold)) { this.afterEdit(); } return; }
       if (e.target.closest('.rerollslot')) { if (!this.canEdit()) return this.lockedToast(); if (this.game.reroll()) { this.shopSel = null; this.afterEdit(); } else this.toast(`Need ${this.rerollCost()} gold to reroll`, true); }
     });
     el.shop.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      if (e.target.closest('[data-hold]')) return;
       const s = e.target.closest('.shopslot'); if (!s || s.classList.contains('sold')) return;
       this.sd = { idx: +s.dataset.i, x: e.clientX, y: e.clientY, moved: false };
     });
@@ -272,7 +273,9 @@ export class UI {
   // ------------------------------------------------------------------ per-frame update
   /** st = { phase, speed, view } */
   update(st) {
-    this.phase = st.phase; this.speed = st.speed;
+    const wasPlan = this.phase === 'plan'; this.phase = st.phase; this.speed = st.speed;
+    const fight = st.phase !== 'plan'; this.root.classList.toggle('fight', fight);
+    if (fight && wasPlan) { this.shopSel = null; this.held = null; this.select(null, true); this.recipeOpen = false; for (const m of [...this.el.modals.children]) if (!m.classList.contains('kingsel')) m.remove(); this.el.menu.hidden = true; this.refresh(true); }
     this.el.panel.classList.toggle('dragging', !!this.held?.drag); // the info card stays out of the way while dragging
     const g = this.game, m = this.meta, v = st.view, el = this.el;
     const target = g.target();
@@ -324,7 +327,7 @@ export class UI {
   // ------------------------------------------------------------------ shop / panel
   refresh(force) {
     const m = this.meta;
-    const sig = m.shop.join(',') + '|' + m.king + '|' + m.rolls + '|' + m.round + '|' + this.shopSel + '|' + (this.held?.idx ?? '');
+    const sig = m.shop.join(',') + '|' + (m.keep || []).map(Boolean).join('') + '|' + m.rolls + '|' + m.king + '|' + m.rolls + '|' + m.round + '|' + this.shopSel + '|' + (this.held?.idx ?? '');
     if (force || this.sigs.sb !== sig) { this.sigs.sb = sig; this.renderShop(); }
     this.renderPanel();
   }
@@ -334,7 +337,7 @@ export class UI {
       if (!id) return `<div class="slot shopslot sold" data-i="${i}"><span class="ic">·</span></div>`;
       const d = this.pdef(id); if (!d) return '';
       const sel = this.shopSel === i ? ' held' : '';
-      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span>${d.kingOnly ? `<span class="ko" style="--kc:${this.kingColor(d.kingOnly)}">♛</span>` : ''}</button>`;
+      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span><span class="hold${m.keep?.[i] ? ' on' : ''}" data-hold="${i}" title="Hold: keep this card through rerolls">📌</span>${d.kingOnly ? `<span class="ko" style="--kc:${this.kingColor(d.kingOnly)}">♛</span>` : ''}</button>`;
     }).join('');
     html = `<button class="slot rerollslot" title="Reroll shop"><span class="ic">🎲</span><span>🪙${this.rerollCost()}</span></button>` + html;
     this.el.shop.innerHTML = html;
@@ -629,7 +632,7 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll costs 6 🪙 each round and 2 more per reroll; tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }
