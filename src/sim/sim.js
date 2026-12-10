@@ -1,9 +1,9 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { FOODS, usableFood } from '../data/food.js?v=4d5cba4';
-import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=4d5cba4';
-import { awardRound, researchLevel, researchBoost } from './profile.js?v=4d5cba4';
-import { makeRng } from './rng.js?v=4d5cba4';
-import * as H from './hex.js?v=4d5cba4';
+import { FOODS, usableFood } from '../data/food.js?v=6143b76';
+import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=6143b76';
+import { awardRound, researchLevel, researchBoost } from './profile.js?v=6143b76';
+import { makeRng } from './rng.js?v=6143b76';
+import * as H from './hex.js?v=6143b76';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -11,7 +11,7 @@ export const SPAWN_DIST = 15;
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 export const BASE_MANA = 20;
 // economy: gold comes from kills and a flat clear bonus (no income for merely surviving). Kills after the hourglass is charged pay less.
-export const GOLD = { start: 110, kill: 1, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 6, rerollStep: 2 };
+export const GOLD = { start: 110, kill: 1, late: 0.4, repeat: 0, bonusBase: 18, bonusPer: 2, reroll: 2, rerollStep: 3 };
 // Gold: an enemy (one slot in the wave timeline) pays its bounty only the FIRST time it is killed in a run (repeat kills pay GOLD.repeat of it).
 // The round-clear bonus is a flat, steadily growing amount: bonusBase + bonusPer * round (round 1 = 20, round 2 = 22, ...).
 export const targetFor = (round) => Math.min(MAX_T, 10 + 5 * (round - 1));
@@ -24,7 +24,7 @@ export const FRIENDLY_FIRE = 0.6;
 export const HEAL_CAP = 0.1;
 /** A point of king regen (hp/s) is worth this much healing at each rewind. */
 export const REGEN_HEAL = 2;
-export const LEASH = { zone: 2.6, maxRange: 2.6, speed: 1.7, aggro: 2.5 };
+export const LEASH = { zone: 2.6, speed: 1.7, aggro: 2.5, look: 1 };
 /** rotate an axial offset by k sixth-turns (clockwise on screen, matches DIRS order) */
 export const rotOff = (o, k) => { let [q, r] = o; for (let i = 0; i < ((k % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return [q, r]; };
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return Math.abs(d); };
@@ -229,9 +229,9 @@ export class Game {
   cellsOf(l) { return this.footprint(l.id, l.q, l.r, l.rot); }
   occMap() { const m = new Map(); for (const l of this.meta.layout) for (const c of this.cellsOf(l)) m.set(H.key(c.q, c.r), l); return m; }
   inLayout(q, r) { for (const l of this.meta.layout) for (const c of this.cellsOf(l)) if (c.q === q && c.r === r) return l; return undefined; }
-  /** Tiles: the six next to the king are free; every other tile is bought (10, 12, 14... gold) next to a tile you already own. */
+  /** Tiles: the six next to the king are free; every other tile is bought (5, 7, 9... gold) next to a tile you already own. */
   owns(q, r) { if (this.allTiles) return H.hexDist(q, r) <= H.BOARD_R; if (H.hexDist(q, r) > H.BOARD_R) return false; if (H.hexDist(q, r) <= 1) return true; const t = this.meta.tiles; return !!t && t.includes(H.key(q, r)); }
-  tileCost() { return 10 + 2 * (this.meta.tiles?.length || 0); }
+  tileCost() { return 5 + 2 * (this.meta.tiles?.length || 0); }
   canBuyTile(q, r) { if (this.owns(q, r) || H.hexDist(q, r) > H.BOARD_R) return false; for (const [dq, dr] of H.DIRS) if (this.owns(q + dq, r + dr)) return true; return false; }
   buyTile(q, r) {
     this.err = ''; if (!this.editable()) { this.err = 'Locked during the fight'; return false; }
@@ -249,7 +249,7 @@ export class Game {
   upgradeCost(l) { return Math.ceil(this.priceOf(l.id) * 0.7 * l.lvl) + 4; }
   sellValue(l) { if (this.data.pieces[l.id]?.coin) return l.worth || 1; return Math.floor(l.inv * (0.7 + this.mod('sellRate'))); }
   shopSlots() { return Math.max(1, Math.min(8, 5 + Math.round(this.mod('shopSlots')))); }
-  /** Reroll price: starts at 6 each round and rises by 2 with every reroll in that round. */
+  /** Reroll price: starts at 2 each round and rises by 3 with every reroll in that round (2, 5, 8...). */
   rerollCost() { return Math.max(0, GOLD.reroll + GOLD.rerollStep * (this.meta.rolls || 0) + this.mod('rerollCost')); }
   /** Held shop slots survive rerolls (and new rounds) until bought. */
   toggleKeep(i) { const m = this.meta; if (!m.shop[i]) return false; m.keep = m.keep || []; m.keep[i] = !m.keep[i]; return true; }
@@ -440,7 +440,7 @@ export class Game {
       Object.assign(p, { id: l.id, def, q: l.q, r: l.r, rot: l.rot, lvl: l.lvl, cells, x: cells.reduce((a, c) => a + c.x, 0) / cells.length, z: cells.reduce((a, c) => a + c.z, 0) / cells.length, buffs: {}, nbrs: [], ring1: !l.summon && cells.some(c => H.hexDist(c.q, c.r) === 1), solid: !!def.solid, summon: !!l.summon, grave: l.summon ? l.grave || 0 : l.tomb || 0 });
       const ox = fresh ? 0 : (p.ox || 0), oz = fresh ? 0 : (p.oz || 0); p.hx = p.x; p.hz = p.z; p.ox = ox; p.oz = oz;
       if (ox || oz) { for (const c of p.cells) { c.x += ox; c.z += oz; } p.x += ox; p.z += oz; }
-      p.mobile = def.attack?.type === 'melee' && (def.stats?.range ?? 9) <= LEASH.maxRange;
+      p.mobile = def.attack?.type === 'melee'; // every melee unit walks, long reach included
       p.zr = def.leash ?? LEASH.zone; const fa = H.dirAngle(l.rot); p.zx = p.hx + Math.cos(fa) * p.zr * 0.4; p.zz = p.hz + Math.sin(fa) * p.zr * 0.4; // zone: circle shifted forward
       p._fresh = fresh; pieces.push(p);
     }
@@ -693,7 +693,13 @@ export class Game {
     let tgt = null, bd = 1e9; const A = p.def.attack, reach = Math.max(0.6, (this.stat(p, 'range') || 1.5) * 0.7);
     for (const e of this.run.enemies) { if (e.dead || (A.ground && e.fly)) continue; const dh = Math.hypot(e.x - p.zx, e.z - p.zz) - e.radius; if (dh > p.zr) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; tgt = e; } }
     let gx = p.hx, gz = p.hz, stop = 0.05;
-    if (tgt) { gx = tgt.x; gz = tgt.z; stop = reach + tgt.radius; }
+    const t = this.run.t;
+    if (tgt) { p.hunting = true; p.lookFrom = null; gx = tgt.x; gz = tgt.z; stop = reach + tgt.radius; }
+    else {
+      // nothing left to fight: stand and look around for a moment before walking home
+      if (p.hunting) { p.hunting = false; p.lookFrom = t; p.lookFace = p.face ?? H.dirAngle(p.rot); }
+      if (p.lookFrom != null) { const s = t - p.lookFrom; if (s < LEASH.look) { p.face = p.lookFace + Math.sin(s / LEASH.look * Math.PI * 2) * 1.2; return; } p.lookFrom = null; }
+    }
     const dx = gx - p.x, dz = gz - p.z, d = Math.hypot(dx, dz); if (d <= stop) { if (!tgt) p.face = undefined; return; }
     const st = Math.min(d - stop, LEASH.speed * (p.moveMul || 1) * DT); let nx = p.x + dx / d * st, nz = p.z + dz / d * st;
     const kd = Math.hypot(nx, nz); if (kd < 1.15) { nx *= 1.15 / (kd || 1); nz *= 1.15 / (kd || 1); }
@@ -719,7 +725,7 @@ export class Game {
     const st = A.status || null; const col = def.vis?.color ?? 0xffffff;
     const hit = (e, d) => { this.damageEnemy(e, d, p, { color: col }); if (st) this.applyStatus(e, st); };
     switch (A.type) {
-      case 'melee': { let n = 0; const cleave = A.cleave || 1; const list = this.run.enemies.filter(e => !e.dead && Math.hypot(e.x - p.x, e.z - p.z) - e.radius <= range && this.inArc(p, e.x, e.z, arc)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); for (const e of list) { if (n++ >= cleave) break; hit(e, dmg); } this.emit({ type: 'slash', x: p.x, z: p.z, face: Math.atan2(tgt.z - p.z, tgt.x - p.x), color: col, range }); break; }
+      case 'melee': { let n = 0; const cleave = A.cleave || 1; const aim = Math.atan2(tgt.z - p.z, tgt.x - p.x), lane = p.mobile && arc < 360 && p.def.tags?.includes('reach'); /* a lance aims its narrow thrust at the target, wherever it walked */ const list = this.run.enemies.filter(e => !e.dead && Math.hypot(e.x - p.x, e.z - p.z) - e.radius <= range && (lane ? e === tgt || angDiff(aim, Math.atan2(e.z - p.z, e.x - p.x)) <= arc * Math.PI / 360 : this.inArc(p, e.x, e.z, arc))).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); for (const e of list) { if (n++ >= cleave) break; hit(e, dmg); } this.emit({ type: 'slash', x: p.x, z: p.z, face: Math.atan2(tgt.z - p.z, tgt.x - p.x), color: col, range }); break; }
       case 'nova': { const list = this.run.enemies.filter(e => !e.dead && Math.hypot(e.x - p.x, e.z - p.z) - e.radius <= range); for (const e of list) hit(e, dmg); this.emit({ type: 'nova', x: p.x, z: p.z, r: range, color: col }); break; }
       case 'chain': { let cur = tgt, n = A.jumps || 3, d = dmg; const seen = new Set(); while (cur && n-- >= 0) { seen.add(cur); hit(cur, d); this.emit({ type: 'zap', x: cur.x, z: cur.z, color: col }); d *= 0.8; let nx = null, nd = 3; for (const e of this.run.enemies) { if (e.dead || seen.has(e)) continue; const dd = Math.hypot(e.x - cur.x, e.z - cur.z); if (dd < nd) { nd = dd; nx = e; } } cur = nx; } break; }
       default: { // 'shot' | 'lob'

@@ -6,7 +6,7 @@
 //   fuse        how close a suicide bomber is to its target
 //   death       an enemy id that stops appearing in the frame
 import * as THREE from 'three';
-import { enemyRig, MAT_ENEMY, MAT_ENEMY_GLOW, RIG_TIME } from './enemyModels.js?v=4d5cba4';
+import { enemyRig, MAT_ENEMY, MAT_ENEMY_GLOW, RIG_TIME } from './enemyModels.js?v=6143b76';
 
 const CAP = 320, CORPSE_CAP = 48, WINDUP = 0.4;
 const SUMMON_MAX = { warlock: 5, necromancer: 6 };

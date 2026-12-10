@@ -1,12 +1,12 @@
 // Time of Kings: piece definitions (6 hero bases, 15 item/feature bases, combined pieces made only by recipes).
 // Deterministic, no DOM/three. Behaviour lives in small factories (trap / aura / mines / strike / reflect).
 
-import { foodPieces } from './food.js?v=4d5cba4';
-import { hungryPieces } from './hungry.js?v=4d5cba4';
-import { groundPieces } from './ground.js?v=4d5cba4';
-import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=4d5cba4';
-import { pieces2 } from './pieces2.js?v=4d5cba4';
-import { pieces3 } from './pieces3.js?v=4d5cba4';
+import { foodPieces } from './food.js?v=6143b76';
+import { hungryPieces } from './hungry.js?v=6143b76';
+import { groundPieces } from './ground.js?v=6143b76';
+import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=6143b76';
+import { pieces2 } from './pieces2.js?v=6143b76';
+import { pieces3 } from './pieces3.js?v=6143b76';
 
 
 export const pieces = {};
@@ -23,7 +23,7 @@ add(def('mage', 'Mage', '🔮', 1, 'hero', 'Lobs arcane orbs that burst for area
   V('cone', 0x7a55cc, 0xcc99ff, 1.2, 0.45), { ...base(36), arc: 220, stats: { hp: 50, dmg: 14, range: 6, rate: 0.7 }, attack: { type: 'lob', splash: 1.5, speed: 8 }, tags: ['ranged', 'magic'] }));
 add(def('cleric', 'Cleric', '✚', 1, 'hero', 'Heals every neighbour (and the king when touching him) each pulse. Surround with fighters.',
   V('prism', 0xeeeeff, 0xffdd66, 1.1, 0.42), { ...base(32), stats: { hp: 70, heal: 7, range: 0, rate: 0.8 }, attack: { type: 'heal' }, tags: ['support', 'holy'] }));
-add(def('lancer', 'Lancer', '🔱', 1, 'hero', 'Long thrust in a narrow lane: pierces up to 4 enemies in line. Point it down the enemy road.',
+add(def('lancer', 'Lancer', '🔱', 1, 'hero', 'Charges nearby foes and makes a long, narrow thrust that pierces up to 4 enemies in a line.',
   V('pyramid', 0xcc8844, 0xffeeaa, 1.3, 0.4), { ...base(34), arc: 50, stats: { hp: 80, dmg: 12, range: 3.0, rate: 1.0 }, attack: { type: 'melee', cleave: 4 }, tags: ['melee', 'reach'] }));
 add(def('rogue', 'Rogue', '🗡️', 1, 'hero', 'Throws knives very fast at short range, always picking the enemy closest to the king.',
   V('cone', 0x445566, 0xff5566, 0.95, 0.38), { ...base(26), stats: { hp: 45, dmg: 6, range: 3.6, rate: 2.4 }, attack: { type: 'shot', speed: 16, target: 'king' }, tags: ['ranged', 'fast'] }));

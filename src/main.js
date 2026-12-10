@@ -1,9 +1,9 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=4d5cba4';
-import { loadProfile, CHESTS } from './sim/profile.js?v=4d5cba4';
-import { data } from './data/index.js?v=4d5cba4';
-import { Scene3D } from './render/scene.js?v=4d5cba4';
-import { UI } from './ui/ui.js?v=4d5cba4';
+import { Game, DT } from './sim/sim.js?v=6143b76';
+import { loadProfile, CHESTS } from './sim/profile.js?v=6143b76';
+import { data } from './data/index.js?v=6143b76';
+import { Scene3D } from './render/scene.js?v=6143b76';
+import { UI } from './ui/ui.js?v=6143b76';
 
 const SAVE_KEY = 'timeofkings.v3';
 const PROFILE_KEY = 'timeofkings.meta.v1'; // kings' levels, cards, chests: survives new games

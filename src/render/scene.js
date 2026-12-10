@@ -1,12 +1,12 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=4d5cba4';
-import { FX } from './fx.js?v=4d5cba4';
-import { makeGroundPatches } from './groundPatches.js?v=4d5cba4';
-import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=4d5cba4';
-import { installCombined } from './pieceModels.js?v=4d5cba4';
-import './roleModels.js?v=4d5cba4';
-import { EnemyView, animateHero } from './enemyAnim.js?v=4d5cba4';
+import * as H from '../sim/hex.js?v=6143b76';
+import { FX } from './fx.js?v=6143b76';
+import { makeGroundPatches } from './groundPatches.js?v=6143b76';
+import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=6143b76';
+import { installCombined } from './pieceModels.js?v=6143b76';
+import './roleModels.js?v=6143b76';
+import { EnemyView, animateHero } from './enemyAnim.js?v=6143b76';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -181,7 +181,7 @@ export class Scene3D {
       const d = H.hexDist(c.q, c.r), edge = d === 4 ? 0.78 : 1; this.tileBase.push(new THREE.Color(tones[((c.q - c.r) % 3 + 3) % 3]).multiplyScalar(edge)); this.tiles.setColorAt(i, this.tileBase[i]);
     });
     // tiles you can buy get a faint gold rim; the one you tapped glows until you tap it again
-    this.buyRings = new THREE.InstancedMesh(hexRingGeo(0.8, 0.95), FILL(0xffd34d, 0.4, { blending: THREE.AdditiveBlending }), cells.length); this.buyRings.count = 0; this.buyRings.frustumCulled = false; this.buyRings.renderOrder = 1; sc.add(this.buyRings);
+    this.buyRings = new THREE.InstancedMesh(hexRingGeo(0.8, 0.95), FILL(0xffd34d, 0.4 * 0.34, { blending: THREE.AdditiveBlending }), cells.length); this.buyRings.count = 0; this.buyRings.frustumCulled = false; this.buyRings.renderOrder = 1; sc.add(this.buyRings);
     this.pendRing = new THREE.Mesh(hexRingGeo(0.74, 0.97), FILL(0xffe27a, 0.95, { blending: THREE.AdditiveBlending })); this.pendFill = new THREE.Mesh(hexFillGeo(0.95), FILL(0xffd34d, 0.22));
     for (const m of [this.pendRing, this.pendFill]) { m.visible = false; m.position.y = 0.03; m.renderOrder = 2; sc.add(m); }
     this.pendingTile = null; this._tsig = '';
