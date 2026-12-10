@@ -26,6 +26,7 @@ export const relics = Object.fromEntries([
   R('apprentice_tome', 'Apprentice Tome', '📖', 1, ['caster'], 'Casters +12% damage; +15 mana pool.', { tagMods: { caster: { dmg: 0.12 } }, mods: { manaPool: 15 } }),
   R('trapper_gloves', "Trapper's Gloves", '🧤', 2, ['trap'], 'Traps +25% damage and +20% range.', { tagMods: { trap: { dmg: 0.25, range: 0.2 } } }),
   R('mason_trowel', "Mason's Trowel", '🧱', 1, ['wall'], 'Walls +30% hp; king takes 4% less damage.', { tagMods: { wall: { hp: 0.3 } }, mods: { kingArmor: 0.04 } }),
+  R('kings_rampart', "King's Rampart", '🏰', 2, ['wall'], 'A great curved wall that hugs three hexes. King takes 5% less damage.', { mods: { kingArmor: 0.05 } }),
   // ---- economy / utility ----
   R('lucky_coin', 'Lucky Coin', '🪙', 1, [], 'Every kill drops +1 gold.', { hooks: { kill(g) { g.addGold(1); } } }),
   R('hourglass_sand', 'Hourglass Sand', '⏳', 2, [], 'Each round clear pays +5 gold.', { mods: { goldBonus: 3 }, hooks: { roundWon(g) { g.addGold(2); } } }),
@@ -33,7 +34,7 @@ export const relics = Object.fromEntries([
   R('reapers_scythe', "Reaper's Scythe", '💀', 3, ['shadow'], 'Every 8th kill pays 3 gold and heals the king 3.', {
     hooks: { kill(g, o) { o.mem.k = (o.mem.k || 0) + 1; if (o.mem.k % 8 === 0) { g.addGold(3); g.healKing(3); } } } }),
   R('phoenix_feather', 'Phoenix Feather', '🪶', 3, ['holy'], 'The first hit on the king each fight is nullified.', {
-    hooks: { fightStart(g, o) { o.mem.used = false; }, kingHurt(g, o, dmg) { if (o.mem.used) return; o.mem.used = true; g.healKing(dmg); } } }),
+    hooks: { fightStart(g, o) { o.mem.used = false; }, kingHit(g, o) { if (o.mem.used) return; o.mem.used = true; return 0; } } }),
   R('royal_signet', 'Royal Signet', '👑', 3, [], 'King +40% damage and +30 hp.', { mods: { kingDmg: 0.4, kingHp: 30 } }),
   R('iron_ring', 'Iron Ring', '💍', 0, [], 'King +20 hp and takes 8% less damage.', { mods: { kingHp: 20, kingArmor: 0.08 } }),
   // ---- trade-offs ----

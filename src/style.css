@@ -222,6 +222,10 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 .tag.static { min-height: 20px; padding: 0 6px; font-size: 10px; font-weight: 600; pointer-events: none; }
 .tag:active:not(.static) { transform: scale(.94); }
 .kbd { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 8px; background: var(--kc, var(--gold)); color: #111; vertical-align: middle; text-shadow: none; }
+.shopslot .ko { left: 2px; top: 14px; right: auto; }
+.shop:has(.relicrow) { flex-wrap: wrap; justify-content: center; }
+.relicrow { flex-basis: 100%; display: flex; gap: 4px; justify-content: center; overflow-x: auto; }
+.relicslot { border-color: var(--gold) !important; box-shadow: 0 0 8px rgba(255, 211, 77, .45); }
 .ko { position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--kc, var(--gold)); color: #111; font-size: 10px; line-height: 16px; text-align: center; }
 .panel .note.tagnote { color: #9fe0c8; }
 .panel .tags { margin: -2px 0; }

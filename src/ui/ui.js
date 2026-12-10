@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=14f59f9';
-import { RARITIES, GOLD } from '../sim/sim.js?v=14f59f9';
+import * as H from '../sim/hex.js?v=2eb72d1';
+import { RARITIES, GOLD } from '../sim/sim.js?v=2eb72d1';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -250,7 +250,7 @@ export class UI {
   }
   sellUid(uid) {
     const l = this.layoutOf(uid); if (!l || !this.canEdit()) return;
-    const v = this.game.sellValue(l); this.game.sell(uid); this.select(null); this.toast(`Sold for ${v} gold`); this.afterEdit();
+    const v = this.game.sellValue(l), relic = this.pdef(l.id)?.relic; this.game.sell(uid); this.select(null); this.toast(relic ? 'Relic picked up. It waits above the shop.' : `Sold for ${v} gold`); this.afterEdit();
   }
   panelClick(e) {
     const tg = e.target.closest('[data-tag]'); if (tg) { this.tagHighlight(tg.dataset.tag); return; }
@@ -288,7 +288,7 @@ export class UI {
     const k = v.king, hpPct = Math.max(0, k.hp / k.maxHp) * 100, shMax = Math.max(1, g.run.king.shieldMax || 1);
     this.setStyle('hp', el.hp, 'width', hpPct + '%');
     this.setStyle('sh', el.sh, 'width', Math.min(100, (k.shield / shMax) * 100) + '%');
-    this.setText('hpTxt', el.hpTxt, `👑 ${Math.ceil(k.hp)}/${k.maxHp}${k.shield > 0.5 ? ' 🛡' + Math.ceil(k.shield) : ''}`);
+    this.setText('hpTxt', el.hpTxt, `👑 ${Math.ceil(k.hp)}/${k.maxHp}${k.shield > 0.5 ? ' 🛡' + Math.ceil(k.shield) : ''}${k.heal > 0 && k.hp < k.maxHp ? `  ⏳+${Math.ceil(Math.min(k.heal, k.maxHp - k.hp))}` : ''}`);
     // mana
     const mx = v.maxMana ?? g.run.maxMana, mn = v.mana ?? g.run.mana;
     this.setStyle('mana', el.mana, 'width', Math.max(0, Math.min(100, (mn / mx) * 100)) + '%');
@@ -337,10 +337,14 @@ export class UI {
       if (!id) return `<div class="slot shopslot sold" data-i="${i}"><span class="ic">·</span></div>`;
       const d = this.pdef(id); if (!d) return '';
       const sel = this.shopSel === i ? ' held' : '';
+      if (d.relic) return `<button class="slot shopslot relicslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="ic">${d.icon || '🏺'}</span><span class="nm">${esc(d.name)}</span><span class="co">Place</span></button>`;
       return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span><span class="hold${m.keep?.[i] ? ' on' : ''}" data-hold="${i}" title="Hold: keep this card through rerolls">📌</span>${d.kingOnly ? `<span class="ko" style="--kc:${this.kingColor(d.kingOnly)}">♛</span>` : ''}</button>`;
-    }).join('');
+    });
+    // unplaced relics get their own row above the shop
+    const relics = html.filter((_, i) => this.pdef(m.shop[i])?.relic), rest = html.filter((_, i) => !this.pdef(m.shop[i])?.relic && !(i >= g.shopSlots()));
+    html = rest.join('');
     html = `<button class="slot rerollslot" title="Reroll shop"><span class="ic">🎲</span><span>🪙${this.rerollCost()}</span></button>` + html;
-    this.el.shop.innerHTML = html;
+    this.el.shop.innerHTML = (relics.length ? `<div class="relicrow">${relics.join('')}</div>` : '') + html;
     this.cache.gold = null;
   }
   buffSig(p) { return p ? JSON.stringify(p.buffs) : ''; }
@@ -360,6 +364,7 @@ export class UI {
     }).join('');
   }
   descHtml(t) { return esc(t || '').replace(/\*/g, '<span class="star">★</span>'); }
+  healNote(d) { return d.attack?.type === 'heal' || d.kingBuff?.regen || /(heals?|mends?) the king|king (heals|health)/i.test(d.desc || '') ? '<div class="note">⏳ The king only gets healing back when time rewinds (at most 30% of his health per round).</div>' : ''; }
   spaces(d) { const n = d.shape?.length || 1; return n > 1 ? `<span class="sp">⬡ ${n} spaces</span>` : ''; }
   /** Recipe view: partners are shown, results are black silhouettes until the player has owned them. */
   recipesHtml(id) {
@@ -387,17 +392,17 @@ export class UI {
     const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)} ${this.koBadge(d)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>${this.tagChips(d.tags)}`; };
     if (mode === 'shop') {
       const id = this.meta.shop[this.shopSel], d = this.pdef(id), price = g.priceOf(id);
-      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.perAdjLine(d, null)}${this.manaLines(id)}`;
-      el.innerHTML = `${head(id, '', `${esc(d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''} ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>Buy · 🪙${price}</button></div>`;
+      const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.perAdjLine(d, null)}${this.manaLines(id)}${this.healNote(d)}`;
+      el.innerHTML = `${head(id, '', `${esc(d.relic ? 'relic' : d.kind || '')}${d.arc && d.arc < 360 ? ' · arc ' + d.arc + '°' : ''}${d.solid ? ' · blocks enemies' : ''} ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn primary" data-a="buy" ${locked || this.meta.gold < price ? 'disabled' : ''}>${d.relic ? 'Place on the board' : `Buy · 🪙${price}`}</button></div>`;
       return;
     }
     const l = this.layoutOf(this.selected), d = this.pdef(l.id), p = g.run.pieces.find((x) => x.uid === l.uid);
-    const kb = d.kingBuff ? `<div class="note">${p?.ring1 ? '✔ Touching the king: ' : 'King aura (place next to king): '}${Object.entries(d.kingBuff).map(([k, v]) => `${k} ${fmt(v * (1 + 0.35 * (l.lvl - 1)))}`).join(', ')}</div>` : '';
+    const kb = d.kingBuff ? `<div class="note">${p?.ring1 ? '✔ Touching the king: ' : 'King aura (place next to king): '}${Object.entries(d.kingBuff).map(([k, v]) => k === 'regen' ? `+${fmt(v * (1 + 0.35 * (l.lvl - 1)) * 8)} health at rewind` : `${k} ${fmt(v * (1 + 0.35 * (l.lvl - 1)))}`).join(', ')}</div>` : '';
     const arc = d.arc && d.arc < 360 ? `<div class="sub">Attack arc ${d.arc}° · facing ${l.rot * 60}°</div>` : '';
         const plan = g.planCombos(); const pc = plan.find((c) => c.uids.includes(l.uid)), bl = plan.blocked.find((c) => c.uids.includes(l.uid));
     const fuse = pc ? `<div class="note fuse">✨ After this fight: ${pc.uids.map((u) => this.icon(this.layoutOf(u)?.id)).join(' + ')} fuse into <b>${this.owned.has(pc.out) ? esc(this.name(pc.out)) : '???'}</b> ${this.rarBadge(pc.out)}</div>` : bl ? `<div class="note warn">⚠ Could fuse into a ${this.rname(bl.out)} piece, but it needs more free room (${this.pdef(bl.out).shape?.length || 1} spaces).</div>` : '';
-    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${this.perAdjLine(d, p)}${kb}${this.manaLines(l.id, p)}${fuse}`;
-    el.innerHTML = `${head(l.id, '', `${esc(d.kind || '')} · <span id="php"></span> ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button></div>`;
+    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.adjLine(d, l.lvl)}${this.perAdjLine(d, p)}${kb}${this.manaLines(l.id, p)}${this.healNote(d)}${fuse}`;
+    el.innerHTML = `${head(l.id, '', `${esc(d.relic ? 'relic' : d.kind || '')} · <span id="php"></span> ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button></div>`;
   }
   tagSig(p) { if (!p) return ''; const a = [].concat(p.def?.perAdj || []); return a.map((x) => this.game.tagCount?.(p, x.tag) ?? 0).join('.'); }
   perAdjLine(d, p) {
@@ -567,7 +572,7 @@ export class UI {
     });
     m2.querySelector('[data-go]').onclick = () => {
       if (!this.kingSel) return;
-      const r = g.chooseKing(this.kingSel);
+      const r = g.chooseKing(this.kingSel, 1 + Math.floor(Math.random() * 1e9));
       if (r === false || !this.meta.king) return this.toast(g.err || 'Cannot choose that king', true);
       this.kingBanner = ''; this.kingSel = null; m2.remove(); this.cancelAll(); this.ctrl.save(); this.refresh(true);
     };
@@ -597,9 +602,9 @@ export class UI {
       let head, desc, rc;
       if (isRelic) { rc = d.rarity ?? 0; head = `<span class="rar r${rc}">${RARITIES[rc]}</span>`; desc = d.desc; }
       else { const lv = m.boons?.find((b) => b.id === id)?.lvl || 0; rc = 2; head = lv ? `<span class="lvl">Lv ${lv} → ${lv + 1}</span>` : '<span class="lvl new">New · Lv 1</span>'; desc = typeof d.desc === 'function' ? d.desc(lv + 1) : d.desc; }
-      return `<button class="ocard r${rc}" data-i="${i}"><span class="oic">${d.icon || '✦'}</span><span class="ob"><span class="on"><b>${esc(d.name)}</b> ${head}</span>${this.tagChips(d.tags, false)}<span class="od">${esc(desc || '')}</span></span></button>`;
+      return `<button class="ocard r${rc}" data-i="${i}"><span class="oic">${d.icon || '✦'}</span><span class="ob"><span class="on"><b>${esc(d.name)}</b> ${head}</span>${this.tagChips(d.tags, false)}<span class="od">${esc(desc || '')}</span>${isRelic && this.pdef('relic_' + id) ? `<span class="od">⬡ ${this.pdef('relic_' + id).shape?.length || 1} space(s)${this.pdef('relic_' + id).solid ? ' · blocks enemies' : ''}${this.adjLine(this.pdef('relic_' + id), 1)}</span>` : ''}</span></button>`;
     }).join('');
-    const mo = this.stickyModal(`<h2>${isRelic ? '🏺 Choose a relic' : '🎁 Choose a boon'}</h2><p class="dimp">${isRelic ? 'Relics are permanent for this run.' : 'Boons grow stronger each time you pick them.'} Round ${o.round ?? m.round}.</p><div class="olist">${cards}</div><div class="acts"><button class="btn" data-later>Later</button><button class="btn" data-reroll>🎲 Reroll · 🪙${REROLL_OFFER}</button><button class="btn primary" data-take disabled>Pick one</button></div>`, 'offermodal');
+    const mo = this.stickyModal(`<h2>${isRelic ? '🏺 Choose a relic' : '🎁 Choose a boon'}</h2><p class="dimp">${isRelic ? 'A relic is a piece: after picking, drag it from the row above the shop onto the board. It works while it stands there.' : 'Boons grow stronger each time you pick them.'} Round ${o.round ?? m.round}.</p><div class="olist">${cards}</div><div class="acts"><button class="btn" data-later>Later</button><button class="btn" data-reroll>🎲 Reroll · 🪙${REROLL_OFFER}</button><button class="btn primary" data-take disabled>Pick one</button></div>`, 'offermodal');
     const take = mo.querySelector('[data-take]'), rr = mo.querySelector('[data-reroll]');
     rr.disabled = !!o.rerolled || m.gold < REROLL_OFFER;
     mo.querySelector('.olist').addEventListener('click', (e) => {
@@ -634,7 +639,7 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. After a boon is chosen the board is yours.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll costs 6 🪙 each round and 2 more per reroll; tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> every few rounds pick a <b>boon</b> (levels up when re-picked) or a permanent <b>relic</b>. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. <b>His wounds carry over between rounds</b>: healing is only given back when time rewinds, so rewind before he loses too much.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll costs 6 🪙 each round and 2 more per reroll; tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> from round 3 you get <b>boons</b> (level up when re-picked) and <b>relics</b>, which you place on the board like pieces. Reroll once for 🪙15. Start unlocks after you choose.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }

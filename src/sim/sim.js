@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=14f59f9';
-import * as H from './hex.js?v=14f59f9';
+import { makeRng } from './rng.js?v=2eb72d1';
+import * as H from './hex.js?v=2eb72d1';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -17,6 +17,10 @@ const PIECE_R = 0.72;
 /** Melee heroes patrol a zone around their tile: they walk out to an enemy inside it, and walk home when it is clear. */
 /** Turret projectiles hit anything in their path, your own pieces included, at this fraction of their damage. */
 export const FRIENDLY_FIRE = 0.6;
+/** King healing never happens mid-fight: it is saved up and applied when time rewinds, at most this fraction of max health per round. */
+export const HEAL_CAP = 0.3;
+/** A point of king regen (hp/s) is worth this much healing at each rewind. */
+export const REGEN_HEAL = 8;
 export const LEASH = { zone: 2.6, maxRange: 2.6, speed: 3.4, aggro: 2.5 };
 /** rotate an axial offset by k sixth-turns (clockwise on screen, matches DIRS order) */
 export const rotOff = (o, k) => { let [q, r] = o; for (let i = 0; i < ((k % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return [q, r]; };
@@ -46,7 +50,7 @@ export class Game {
     this.newRun();
     this.rollShop(true);
   }
-  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {}, carry: 0, tiles: [], keep: [] }; }
+  freshMeta(gold, best) { return { gold, round: 1, layout: [], bench: [], uidN: 1, shop: [], rolls: 0, loops: 0, won: false, bestT: 0, totalKills: 0, best, king: null, relics: [], boons: [], offer: null, souls: 0, paid: {}, carry: 0, tiles: [], keep: [], wound: 0, seed: 1 }; }
   /** True while a king must be chosen (king data exists but meta.king is null). */
   needKing() { return this.meta.king == null && Object.keys(this.kings).length > 0; }
   /** Edits (buy, place, move, rotate, upgrade, sell) are only possible before the fight starts, with no king-select or offer pending. */
@@ -69,7 +73,11 @@ export class Game {
   set souls(v) { this.meta.souls = v; }
   rand() { return this.run.rng(); }
   addGold(n) { n = Math.round(n); if (!n) return 0; this.meta.gold = Math.max(0, this.meta.gold + n); this.emit({ type: 'gold', n }); return n; }
-  healKing(n, quiet) { const k = this.run.king; if (this.run.over || n <= 0 || k.hp >= k.maxHp) return 0; const a = Math.min(n, k.maxHp - k.hp); k.hp += a; if (!quiet) this.emit({ type: 'heal', x: 0, z: 0 }); return a; }
+  /** Bank healing for the next rewind. Returns the amount actually banked. */
+  healKing(n, quiet) { const r = this.run; if (r.over || !(n > 0)) return 0; const a = Math.min(n, this.healCap() - r.heal); if (a <= 0) return 0; r.heal += a; if (!quiet) this.emit({ type: 'heal', x: 0, z: 0 }); return a; }
+  healCap() { return this.run.king.maxHp * HEAL_CAP; }
+  /** Health the king would get back if time rewound now. */
+  resetHeal() { const r = this.run, regen = ((r.kb.regen || 0) + this.mod('kingRegen')) * REGEN_HEAL; return Math.round(Math.min(this.healCap(), r.heal + Math.max(0, regen))); }
   addMana(n) { const r = this.run, b = r.mana; r.mana = Math.max(0, Math.min(r.maxMana, r.mana + n)); return r.mana - b; }
   /** Number of distinct pieces touching p whose def.tags include tag. */
   tagCount(p, tag) { let n = 0; for (const e of p.nbrs) if (!e.p.dead && e.p.def.tags?.includes(tag)) n++; return n; }
@@ -105,7 +113,8 @@ export class Game {
   rebuildOwners() {
     const m = this.meta, kd = this.kings[m.king] || null, own = [];
     this._king = kd ? { id: m.king, def: kd, lvl: 1, mem: {}, kind: 'king' } : null; if (this._king) own.push(this._king);
-    this._relics = []; for (const r of m.relics) { const def = this.relics[r.id]; if (def) { const o = { id: r.id, def, lvl: 1, mem: {}, kind: 'relic' }; this._relics.push(o); own.push(o); } }
+    this._relics = []; for (const r of m.relics) { const def = this.relics[r.id], pid = 'relic_' + r.id; if (def && (!this.data.pieces[pid] || m.layout.some(l => l.id === pid))) { // a relic only works while it stands on the board
+ const o = { id: r.id, def, lvl: 1, mem: {}, kind: 'relic' }; this._relics.push(o); own.push(o); } }
     this._boons = []; for (const b of m.boons) { const def = this.boons[b.id]; if (def) { const o = { id: b.id, def, lvl: b.lvl || 1, mem: {}, kind: 'boon' }; this._boons.push(o); own.push(o); } }
     this._owners = own;
     const mods = {}, tm = {}, ev = (v, lvl) => typeof v === 'function' ? v(lvl) : v;
@@ -229,7 +238,7 @@ export class Game {
     for (const c of this.footprint(id, q, r, rot)) { if (!this.owns(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid) return false; }
     return true;
   }
-  priceOf(id) { const c = this.data.pieces[id]?.cost ?? 10, cm = this.mod('costMul'); return cm ? Math.max(1, Math.round(c * (1 + cm))) : c; }
+  priceOf(id) { if (this.data.pieces[id]?.relic) return 0; const c = this.data.pieces[id]?.cost ?? 10, cm = this.mod('costMul'); return cm ? Math.max(1, Math.round(c * (1 + cm))) : c; }
   upgradeCost(l) { return Math.ceil(this.priceOf(l.id) * 0.7 * l.lvl) + 4; }
   sellValue(l) { return Math.floor(l.inv * (0.7 + this.mod('sellRate'))); }
   shopSlots() { return Math.max(1, Math.min(8, 5 + Math.round(this.mod('shopSlots')))); }
@@ -253,7 +262,15 @@ export class Game {
     const pick = []; const keep = m.keep || (m.keep = []);
     for (let i = 0; i < this.shopSlots(); i++) { if (keep[i] && m.shop[i]) { pick[i] = m.shop[i]; const k = pool.findIndex(c => c.id === m.shop[i]); if (k >= 0) pool.splice(k, 1); } else keep[i] = false; }
     for (let i = 0, n = this.shopSlots(); i < n && pool.length; i++) { if (pick[i]) continue; let tot = 0; for (const c of pool) tot += c.w; let x = rng() * tot, k = 0; for (; k < pool.length - 1; k++) { x -= pool[k].w; if (x < 0) break; } pick[i] = pool.splice(k, 1)[0].id; }
-    m.shop = Array.from(pick, (x) => x || null); this.fire('shop', m.shop);
+    m.shop = Array.from(pick, (x) => x || null); this.syncRelics(); this.fire('shop', m.shop);
+  }
+  /** Owned relics not yet on the board sit in extra, free shop slots after the normal ones. */
+  syncRelics() {
+    const m = this.meta, n = this.shopSlots(), P = this.data.pieces;
+    const base = m.shop.slice(0, n).map(x => (x && P[x]?.relic ? null : x));
+    const loose = m.relics.map(r => 'relic_' + r.id).filter(id => P[id] && !m.layout.some(l => l.id === id));
+    if (loose.length) while (base.length < n) base.push(null);
+    m.shop = [...base, ...loose];
   }
   reroll() { const c = this.rerollCost(); if (this.meta.gold < c || !this.editable()) return false; this.meta.gold -= c; this.meta.rolls++; this.rollShop(); return true; }
   outwardRot(q, r) { const x = H.cellX(q, r), z = H.cellZ(q, r); return ((Math.round(Math.atan2(z, x) / (Math.PI / 3)) % 6) + 6) % 6; }
@@ -292,7 +309,7 @@ export class Game {
     if (!spot) { this.err = 'No room on the board for that'; return null; }
     this.meta.gold -= c; this.meta.shop[i] = null; if (this.meta.keep) this.meta.keep[i] = false;
     const l = { uid: this.meta.uidN++, id, q: spot.q, r: spot.r, rot: spot.rot, lvl: 1, inv: c };
-    this.meta.layout.push(l); this.recompute(); return l;
+    this.meta.layout.push(l); if (this.data.pieces[id].relic) this.rebuildOwners(); this.recompute(); return l;
   }
   move(uid, q, r) {
     this.err = '';
@@ -308,8 +325,8 @@ export class Game {
     const nr = (l.rot + d + 6) % 6; if (!this.footprintFree(l.id, l.q, l.r, nr, l.uid)) { this.err = 'No room to turn it'; return false; }
     l.rot = nr; this.recompute(); return true;
   }
-  upgrade(uid) { if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv += c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
-  sell(uid) { if (!this.editable()) return false; const i = this.meta.layout.findIndex(x => x.uid === uid); if (i < 0) return false; this.meta.gold += this.sellValue(this.meta.layout[i]); this.meta.layout.splice(i, 1); this.recompute(); return true; }
+  upgrade(uid) { if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3 || this.data.pieces[l.id]?.relic) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv += c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
+  sell(uid) { if (!this.editable()) return false; const i = this.meta.layout.findIndex(x => x.uid === uid); if (i < 0) return false; const relic = this.data.pieces[this.meta.layout[i].id]?.relic; this.meta.gold += this.sellValue(this.meta.layout[i]); this.meta.layout.splice(i, 1); if (relic) { this.rebuildOwners(); this.syncRelics(); } this.recompute(); return true; }
   /** True if a and b appear together in some recipe (2 or more ingredients). */
   isPartner(a, b) { return !!this.partnerMap.get(a)?.has(b); }
   recipeFor(a, b) { return this.recipeMap.get([a, b].sort().join('|')) || null; }
@@ -418,7 +435,7 @@ export class Game {
     run.maxMana = pool; run.manaRegen = regen + pool * 0.012;
     run.mana = run.t === 0 ? pool : Math.min(run.mana ?? pool, pool);
     const k = run.king, kd = this.kings[this.meta.king];
-    k.baseHp = (kd?.hp ?? 100) + (this._mods.kingHp || 0); if (run.t === 0) { k.maxHp = k.baseHp + (k.dynHp || 0); k.hp = k.maxHp; }
+    k.baseHp = (kd?.hp ?? 100) + (this._mods.kingHp || 0); if (run.t === 0) { k.maxHp = k.baseHp + (k.dynHp || 0); k.hp = Math.max(1, k.maxHp - (this.meta.wound || 0)); } // wounds carry over between rounds
     k.armor = kb.armor + (this._mods.kingArmor || 0); k.shieldMax = kb.shield; if (k.shield > k.shieldMax) k.shield = k.shieldMax;
   }
 
@@ -428,18 +445,18 @@ export class Game {
   kingList() { const b = this.meta.best.round || 1; return Object.entries(this.kings).map(([id, d]) => ({ ...d, id, unlocked: (d.unlock || 0) <= b })); }
   /** Kings the player may pick now (array of {id, ...def}). */
   unlockedKings() { return this.kingList().filter(k => k.unlocked); }
-  /** Pick the king (only when meta.king is null). Resets the board, sets gold and free starting pieces, makes the round-1 boon offer. */
-  chooseKing(id) {
+  /** Pick the king (only when meta.king is null). Resets the board, sets gold and free starting pieces. `seed` fixes where waves come from for this whole run. */
+  chooseKing(id, seed) {
     const m = this.meta, d = this.kings[id]; this.err = '';
     if (m.king != null || !d || (d.unlock || 0) > (m.best.round || 1)) { this.err = 'Cannot choose that king'; return false; }
-    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.carry = 0; m.tiles = []; m.won = false;
+    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.carry = 0; m.tiles = []; m.won = false; m.wound = 0; m.seed = seed ?? (m.best.runs || 1);
     this.rebuildOwners();
     for (const sp of d.start || []) {
       if (!this.data.pieces[sp.id]) continue; let spot = { q: sp.q, r: sp.r, rot: sp.rot || 0 };
       if (!this.footprintFree(sp.id, spot.q, spot.r, spot.rot)) spot = this.autoCell(0, 0, sp.id); if (!spot) continue;
       m.layout.push({ uid: m.uidN++, id: sp.id, q: spot.q, r: spot.r, rot: spot.rot, lvl: sp.q_lvl || 1, inv: 0 });
     }
-    this.newRun(); this.rollShop(); this.makeOffer('boon'); this.emit({ type: 'king', id });
+    this.newRun(); this.rollShop(); this.emit({ type: 'king', id });
     return true;
   }
   offerPending() { return !!this.meta.offer; }
@@ -461,7 +478,7 @@ export class Game {
   pickOffer(i) {
     const m = this.meta, o = m.offer; if (!o) return false; const id = o.choices[i]; if (!id) return false;
     if (o.type === 'relic') m.relics.push({ id }); else { const b = m.boons.find(x => x.id === id); if (b) b.lvl++; else m.boons.push({ id, lvl: 1 }); }
-    m.offer = null; this.rebuildOwners(); this.newRun();
+    m.offer = null; this.rebuildOwners(); this.newRun(); this.syncRelics();
     const own = (o.type === 'relic' ? this._relics : this._boons).find(x => x.id === id); const f = own?.def.hooks?.acquire; if (f) f(this, own);
     this.emit({ type: 'pick', kind: o.type, id }); return true;
   }
@@ -483,13 +500,13 @@ export class Game {
     // drop pieces whose footprint no longer fits (older saves / changed shapes): refund 70%
     const occ = new Map(), keep = [];
     for (const l of this.meta.layout) { if (!this.data.pieces[l.id]) continue; const fp = this.cellsOf(l); if (fp.every(c => this.owns(c.q, c.r) && !(c.q === 0 && c.r === 0) && !occ.has(H.key(c.q, c.r)))) { for (const c of fp) occ.set(H.key(c.q, c.r), 1); keep.push(l); } else this.meta.gold += Math.floor(l.inv * 0.7); }
-    this.meta.layout = keep; this.newRun();
+    this.meta.layout = keep; this.syncRelics(); this.newRun();
   }
 
   // ---------- run ----------
   newRun() {
     this.rebuildOwners();
-    this.run = { t: 0, tick: 0, rng: makeRng(424242), king: { hp: 100, maxHp: 100, shield: 0, shieldMax: 0, armor: 0, hitT: -9, cd: 0, dynHp: 0 }, dyn: {}, mana: 0, maxMana: BASE_MANA, manaRegen: 1, invuln: false, enemies: [], projs: [], pieces: [], deadUids: new Set(), nextId: 1, spawnIdx: 0, loot: 0, kills: 0, over: false, failed: false, frames: [], kb: {}, finished: false };
+    this.run = { t: 0, tick: 0, rng: makeRng(424242), king: { hp: 100, maxHp: 100, shield: 0, shieldMax: 0, armor: 0, hitT: -9, cd: 0, dynHp: 0 }, dyn: {}, heal: 0, mana: 0, maxMana: BASE_MANA, manaRegen: 1, invuln: false, enemies: [], projs: [], pieces: [], deadUids: new Set(), nextId: 1, spawnIdx: 0, loot: 0, kills: 0, over: false, failed: false, frames: [], kb: {}, finished: false };
     this.recompute();
     const tl = this.data.timeline; while (this.run.spawnIdx < tl.length && tl[this.run.spawnIdx].t <= 0) { const i = this.run.spawnIdx++; this.spawn(tl[i], i); } // opening wave is already in view before Start
     this.run.frames.push(this.frame());
@@ -508,13 +525,15 @@ export class Game {
     const combos = this.combineAll();
     this.fire('roundWon');
     const cleared = m.round;
+    const k = this.run.king, healed = Math.max(0, Math.min(this.resetHeal(), k.maxHp - k.hp));
+    m.wound = Math.max(0, k.maxHp - k.hp - healed);
     m.gold += GOLD.bonusBase + GOLD.bonusPer * m.round + Math.round(this.mod('goldBonus')); // flat round-clear bonus
     if (this.target() >= MAX_T) m.won = true; else m.round++;
     m.best.round = Math.max(m.best.round, m.round);
     m.rolls = 0; this.newRun(); this.rollShop();
     let offer = null;
-    if (!m.won && m.king != null) { if (cleared % 3 === 0 && Object.keys(this.relics).length) offer = this.makeOffer('relic'); else if (cleared % 3 === 1 && cleared > 1 && Object.keys(this.boons).length) offer = this.makeOffer('boon'); }
-    return { success: true, reset: false, combos, offer };
+    if (!m.won && m.king != null) { if (cleared % 3 === 0 && Object.keys(this.relics).length) offer = this.makeOffer('relic'); else if (cleared % 3 === 2 && Object.keys(this.boons).length) offer = this.makeOffer('boon'); }
+    return { success: true, reset: false, combos, offer, healed: Math.round(healed) };
   }
 
   step() {
@@ -528,7 +547,6 @@ export class Game {
     // king
     const k = run.king, kb = run.kb, kd = this.kings[this.meta.king];
     const dh = run.dyn.kingHp || 0; if (dh !== k.dynHp) { const d = dh - k.dynHp; k.maxHp += d; if (d > 0) k.hp += d; k.hp = Math.min(k.hp, k.maxHp); k.dynHp = dh; }
-    k.hp = Math.min(k.maxHp, k.hp + ((kb.regen || 0) + this.mod('kingRegen')) * DT);
     if (k.shieldMax > 0) k.shield = Math.min(k.shieldMax, k.shield + (kb.shieldRegen || 1) * DT);
     k.cd -= DT; if (k.cd <= 0) { const e = this.nearestEnemy(0, 0, 3.2); if (e) { k.cd = 1 / ((kd?.zapRate ?? (1 / 0.7)) * (1 + this.mod('rate'))); this.shoot({ side: 'p', x: 0, z: 0, tx: e.x, tz: e.z, dmg: (kd?.zap ?? 9) * (1 + (kb.dmg || 0) + this.mod('kingDmg')), speed: 14, color: 0xffd34d }); } }
     // pieces
@@ -544,7 +562,7 @@ export class Game {
   }
   spawn(s, slot) {
     const def = this.data.enemies[s.id]; if (!def) return; const run = this.run;
-    let base = s.ang; if (s.wv !== undefined) { const m = this.meta; base = makeRng(Game.hash(`ang|${m.round}|${m.best?.runs || 1}|${s.wv}`))() * Math.PI * 2 + (s.ang - s.a0); } // each wave comes from a random flank, new every round
+    let base = s.ang; if (s.wv !== undefined) { const m = this.meta; base = makeRng(Game.hash(`ang|${m.seed}|${m.king}|${s.wv}`))() * Math.PI * 2 + (s.ang - s.a0); } // each wave has its own flank, fixed for the whole run and reshuffled with each new king
     const a = base + run.rng.range(-0.08, 0.08);
     const e = { id: run.nextId++, slot, defId: s.id, def, x: Math.cos(a) * (s.dist || SPAWN_DIST), z: Math.sin(a) * (s.dist || SPAWN_DIST), gold: s.gold ?? def.bounty ?? 1, hp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), maxHp: def.hp * (s.hpMul || 1) * (1 + this.mod('enemyHp')), shield: def.shield || 0, radius: def.radius || 0.35, cd: def.windup ?? 0.6, fly: !!def.fly, dead: false, slowMul: 1, slowUntil: 0, burn: 0, burnUntil: 0, stunUntil: 0, markUntil: 0, poison: 0, poisonUntil: 0, bleed: 0, bleedUntil: 0, weak: 0, weakUntil: 0, curseUntil: 0, hitT: -9, mem: {}, face: a + Math.PI };
     if (def.onSpawn) def.onSpawn(this, e); run.enemies.push(e);
@@ -552,7 +570,7 @@ export class Game {
   frame() {
     const r = this.run;
     const t = r.t;
-    return { t: r.t, souls: this.souls, gold: this.meta.gold, mana: r.mana, maxMana: r.maxMana, king: { hp: r.king.hp, maxHp: r.king.maxHp, shield: r.king.shield }, enemies: r.enemies.map(e => ({ id: e.id, def: e.defId, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, face: e.face, poison: e.poisonUntil > t ? e.poison : 0, bleed: e.bleedUntil > t ? e.bleed : 0, burn: e.burnUntil > t, curse: e.curseUntil > t, weak: e.weakUntil > t, slow: e.slowUntil > t, stun: e.stunUntil > t })), pieces: r.pieces.map(p => ({ uid: p.uid, hp: p.hp, maxHp: p.maxHp, ox: p.ox || 0, oz: p.oz || 0, face: p.face })), projs: r.projs.map(p => ({ x: p.x, z: p.z, color: p.color, kind: p.kind, side: p.side })) };
+    return { t: r.t, souls: this.souls, gold: this.meta.gold, mana: r.mana, maxMana: r.maxMana, king: { hp: r.king.hp, maxHp: r.king.maxHp, shield: r.king.shield, heal: this.resetHeal() }, enemies: r.enemies.map(e => ({ id: e.id, def: e.defId, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, face: e.face, poison: e.poisonUntil > t ? e.poison : 0, bleed: e.bleedUntil > t ? e.bleed : 0, burn: e.burnUntil > t, curse: e.curseUntil > t, weak: e.weakUntil > t, slow: e.slowUntil > t, stun: e.stunUntil > t })), pieces: r.pieces.map(p => ({ uid: p.uid, hp: p.hp, maxHp: p.maxHp, ox: p.ox || 0, oz: p.oz || 0, face: p.face })), projs: r.projs.map(p => ({ x: p.x, z: p.z, color: p.color, kind: p.kind, side: p.side })) };
   }
 
   /** Mobile melee: step toward the nearest enemy inside the leash zone (or home when none). */
@@ -576,7 +594,7 @@ export class Game {
   heroAct(p, def) {
     const A = def.attack; if (!A) return;
     p.cd -= DT; if (p.cd > 0) return;
-    if (A.type === 'heal') { const rate = this.stat(p, 'rate') || 1; const need = p.hp < p.maxHp || p.nbrs.some(n => n.p.hp < n.p.maxHp) || (p.ring1 && this.run.king.hp < this.run.king.maxHp); if (!need) { p.cd = 0.2; return; } p.cd = 1 / rate; if (!this.spendMana(p)) return; const amt = this.stat(p, 'heal'); let any = false; for (const n of this.neighbors(p)) if (n.hp < n.maxHp) { this.healPiece(n, amt); any = true; this.emit({ type: 'heal', x: n.x, z: n.z }); } if (p.ring1 && this.run.king.hp < this.run.king.maxHp) { this.run.king.hp = Math.min(this.run.king.maxHp, this.run.king.hp + amt); any = true; this.emit({ type: 'heal', x: 0, z: 0 }); } if (p.hp < p.maxHp) { this.healPiece(p, amt * 0.5); any = true; } if (!any) p.cd = 0.2; return; }
+    if (A.type === 'heal') { const rate = this.stat(p, 'rate') || 1; const need = p.hp < p.maxHp || p.nbrs.some(n => n.p.hp < n.p.maxHp) || (p.ring1 && this.run.heal < this.healCap()); if (!need) { p.cd = 0.2; return; } p.cd = 1 / rate; if (!this.spendMana(p)) return; const amt = this.stat(p, 'heal'); let any = false; for (const n of this.neighbors(p)) if (n.hp < n.maxHp) { this.healPiece(n, amt); any = true; this.emit({ type: 'heal', x: n.x, z: n.z }); } if (p.ring1 && this.healKing(amt, true) > 0) { any = true; this.emit({ type: 'heal', x: 0, z: 0 }); } if (p.hp < p.maxHp) { this.healPiece(p, amt * 0.5); any = true; } if (!any) p.cd = 0.2; return; }
     const range = this.stat(p, 'range'), dmg = this.stat(p, 'dmg'); if (!range || !dmg) return;
     const arc = def.arc || 360; let tgt = null, bd = 1e9;
     for (const e of this.run.enemies) { if (e.dead) continue; if (A.ground && e.fly) continue; const d = Math.hypot(e.x - p.x, e.z - p.z) - e.radius; if (d > range) continue; if (!this.inArc(p, e.x, e.z, arc)) continue; const sc = A.target === 'king' ? Math.hypot(e.x, e.z) : d; if (sc < bd) { bd = sc; tgt = e; } }

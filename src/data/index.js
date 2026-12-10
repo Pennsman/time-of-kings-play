@@ -1,10 +1,11 @@
-import { pieces } from './pieces.js?v=14f59f9';
-import { enemies as baseEnemies } from './enemies.js?v=14f59f9';
-import { recipes } from './recipes.js?v=14f59f9';
-import { buildTimeline } from './waves.js?v=14f59f9';
-import { kings } from './kings.js?v=14f59f9';
-import { relics } from './relics.js?v=14f59f9';
-import { boons } from './boons.js?v=14f59f9';
+import { pieces } from './pieces.js?v=2eb72d1';
+import { enemies as baseEnemies } from './enemies.js?v=2eb72d1';
+import { recipes } from './recipes.js?v=2eb72d1';
+import { buildTimeline } from './waves.js?v=2eb72d1';
+import { kings } from './kings.js?v=2eb72d1';
+import { relics } from './relics.js?v=2eb72d1';
+import { boons } from './boons.js?v=2eb72d1';
+import { buildRelicPieces } from './relicPieces.js?v=2eb72d1';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.0, dmg: 0.85, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);
@@ -63,4 +64,5 @@ for (const d of Object.values(pieces)) {
   d.stats.hp = Math.max(8, Math.round(d.stats.hp * BODY_HP));
 }
 pieces.mage.stats.hp = 17; pieces.knight.stats.hp = 42;
+Object.assign(pieces, buildRelicPieces(relics)); // added after the health scaling above: relic bodies use their own numbers
 export const data = { healScale: 0.4, pieces, enemies, recipes, kings, relics, boons, timeline: priceSlots(withOpening(dense(buildTimeline()))) };

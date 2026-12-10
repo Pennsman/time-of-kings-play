@@ -1,6 +1,6 @@
 // Time of Kings v2: new bases, fusions and king-only uniques. Merged into the pieces export by pieces.js.
 // Themes: poison, shadow/souls, plant, machine, gem, beast, blood, storm, holy, fire, frost. Hook vocabulary: see docs/V2-CONTRACT.md.
-import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=14f59f9';
+import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=2eb72d1';
 
 export const pieces2 = {};
 const add = (d) => { pieces2[d.id] = d; };
@@ -10,19 +10,19 @@ const LINE2 = [[0, 0], [1, 0]], TRI = [[0, 0], [1, 0], [0, 1]], RHOMB = [[0, 0],
 // =====================================================================================================
 // NEW SHOP BASES (tier 1)
 // =====================================================================================================
-t('venom_vial', 'Venom Vial', '🧪', 1, 'aura', 'Bubbling pool: adds 1 stack of poison (1.2 dmg/s each, up to 12) to ground enemies within 1.7 every 0.8 s. A poison ingredient.',
+t('venom_vial', 'Venom Vial', '🧪', 1, 'aura', 'Bubbling pool: adds 1 stack of poison (1.2 dmg/s each, up to 12) to ground enemies within 1.7 every 0.8 s.',
   V('cylinder', 0x55aa33, 0xccff66, 0.4, 0.45), { ...base(12), stats: { hp: 40, range: 1.7 }, act: aura({ every: 0.8, status: { poison: 1 }, color: 0x88dd33, flyers: false }), tags: ['trap', 'poison'] });
 t('poison_darter', 'Blowgunner', '🪶', 1, 'hero', 'Fast tiny darts, each adds 1 stack of poison. Weak alone, deadly in a poison build.',
   V('cylinder', 0x4a8a3a, 0xccee55, 0.95, 0.38), { ...base(26), arc: 150, stats: { hp: 50, dmg: 6, range: 5.5, rate: 1.8 }, attack: { type: 'shot', speed: 15, status: { poison: 1 } }, tags: ['ranged', 'poison'] });
-t('hex_totem', 'Hex Totem', '🕯️', 1, 'aura', 'Hexes enemies within 2.8 every 2.5 s: cursed foes take +20% damage and cannot heal. A shadow ingredient.',
+t('hex_totem', 'Hex Totem', '🕯️', 1, 'aura', 'Hexes enemies within 2.8 every 2.5 s: cursed foes take +20% damage and cannot heal.',
   V('prism', 0x553377, 0xbb66ff, 1.1, 0.35), { ...base(14), rarity: 1, stats: { hp: 45, range: 2.8 }, act: aura({ every: 2.5, status: { curse: 1, dur: 3 }, color: 0xaa55ff }), tags: ['support', 'shadow'] });
 t('briar_patch', 'Briar Patch', '🌿', 1, 'trap', 'Thorny ground: 3 damage, 30% slow and 1 stack of bleed to ground enemies within 1.5 every 0.6 s.',
   V('cone', 0x2f7a2f, 0x66cc55, 0.35, 0.55), { ...base(10), stats: { hp: 45, dmg: 3, range: 1.5 }, act: aura({ every: 0.6, dmg: true, status: { bleed: 1, slow: 0.3, dur: 2 }, color: 0x55aa44, flyers: false }), tags: ['trap', 'plant'] });
-t('healing_herb', 'Healing Herb', '🌱', 1, 'buff', 'Every 3 s heals each neighbour for 5. A plant ingredient.',
+t('healing_herb', 'Healing Herb', '🌱', 1, 'buff', 'Every 3 s heals each neighbour for 5.',
   V('orb', 0x55bb55, 0xddffaa, 0.5, 0.35), { ...base(10), stats: { hp: 40 }, act: pulseHeal({ every: 3, amt: 5 }), tags: ['support', 'plant'] });
 t('crossbow_turret', 'Crossbow Turret', '🔫', 1, 'turret', 'Bolted-down crossbow: 8 damage bolts at 1.2/s in a 110 degree arc, range 6. Sturdy for its price.',
   V('box', 0x887755, 0xccbb99, 0.7, 0.5), { ...base(16), arc: 110, stats: { hp: 70, dmg: 8, range: 6, rate: 1.2 }, attack: { type: 'shot', speed: 16 }, tags: ['ranged', 'machine'] });
-t('gear_cog', 'Gear Cog', '⚙️', 1, 'buff', 'Neighbouring heroes and turrets work 12% faster. A machine ingredient.',
+t('gear_cog', 'Gear Cog', '⚙️', 1, 'buff', 'Neighbouring heroes and turrets work 12% faster.',
   V('cylinder', 0x778899, 0xffcc66, 0.45, 0.45), { ...base(12), stats: { hp: 45 }, adj: { to: 'all', stats: { rate: 0.12 }, kinds: ['hero', 'turret'] }, tags: ['buff', 'machine'] });
 t('ruby', 'Ruby', '♦️', 1, 'buff', 'A fiery gem: neighbouring heroes and turrets deal +15% damage.',
   V('prism', 0xdd2244, 0xff8899, 0.55, 0.35), { ...base(12), stats: { hp: 40 }, adj: { to: 'all', stats: { dmg: 0.15 }, kinds: ['hero', 'turret'] }, tags: ['buff', 'gem'] });
@@ -81,7 +81,7 @@ t('bramble_archer', 'Bramble Archer', '🏹', 2, 'hero', 'Thorn arrows (10 dmg) 
 t('ancient_treant', 'Ancient Treant', '🌲', 4, 'hero', 'A walking forest: 900 hp, 35% less damage, retaliates 100%+7, heals neighbours 10 every 2 s, neighbours +25% hp. +10% damage per adjacent plant (max 3). 2 hexes.', V('box', 0x3a5a22, 0x88dd44, 1.7, 0.62),
   { shape: LINE2, solid: true, arc: 180, stats: { hp: 900, dmg: 22, range: 2.1, rate: 1.0 }, attack: { type: 'melee', cleave: 4 }, onDamaged: thorns({ reduce: 0.35, mulDmg: 1, flat: 7 }), act: pulseHeal({ every: 2, amt: 10 }),
     adj: { to: 'all', stats: { hp: 0.25 } }, perAdj: { tag: 'plant', stats: { dmg: 0.1 }, max: 3 }, tags: ['melee', 'plant', 'tank', 'thorns'] });
-t('world_tree', 'World Tree', '🌳', 5, 'hero', 'The mythic grove: 1500 hp, 40% less damage, 100%+10 thorns, heals all neighbours 14 per 1.5 s; king touching: +4 hp/s, +100 shield, 20% reduction. Neighbours +40% hp and +15% damage. 3 hexes.', V('box', 0x2a5a2a, 0xaaff66, 2.2, 0.72),
+t('world_tree', 'World Tree', '🌳', 5, 'hero', 'The mythic grove: 1500 hp, 40% less damage, 100%+10 thorns, heals all neighbours 14 per 1.5 s; king touching: +32 king health at each rewind, +100 shield, 20% reduction. Neighbours +40% hp and +15% damage. 3 hexes.', V('box', 0x2a5a2a, 0xaaff66, 2.2, 0.72),
   { shape: TRI, solid: true, arc: 200, stats: { hp: 1500, dmg: 30, range: 2.4, rate: 1.1 }, attack: { type: 'melee', cleave: 5 }, onDamaged: thorns({ reduce: 0.4, mulDmg: 1, flat: 10 }), act: pulseHeal({ every: 1.5, amt: 14 }),
     kingBuff: { regen: 4, shield: 100, shieldRegen: 6, armor: 0.2 }, adj: { to: 'all', stats: { hp: 0.4, dmg: 0.15 } }, pool: 20, tags: ['melee', 'plant', 'holy', 'tank', 'thorns', 'life', 'mythic'] });
 
@@ -111,7 +111,7 @@ t('sapphire_sage', 'Sapphire Sage', '🔵', 2, 'hero', 'Frost lobs: 16 damage (r
   { arc: 220, stats: { hp: 55, dmg: 16, range: 6.2, rate: 0.85 }, attack: { type: 'lob', splash: 1.9, speed: 8, status: { slow: 0.35, dur: 2 } }, pool: 14, adj: { to: 'all', stats: { manaCost: -0.15 } }, tags: ['caster', 'gem', 'frost'] });
 t('gem_cluster', 'Gem Cluster', '💠', 2, 'buff', 'A glittering knot: neighbouring heroes and turrets +20% damage and +15% range. +10 mana pool.', V('prism', 0x9966ee, 0xffeeff, 0.8, 0.45),
   { stats: { hp: 60 }, pool: 10, adj: { to: 'all', stats: { dmg: 0.2, range: 0.15 }, kinds: ['hero', 'turret'] }, tags: ['buff', 'gem'] });
-t('crown_jewel', 'Crown Jewel', '👑', 3, 'buff', 'Touching the king: +60 shield (4/s), 12% reduction, +1 hp/s, +20% king damage. Neighbours +15% damage and +20% hp. +10% hp per adjacent gem (max 3).', V('orb', 0xffcc33, 0xff4466, 1.0, 0.5),
+t('crown_jewel', 'Crown Jewel', '👑', 3, 'buff', 'Touching the king: +60 shield (4/s), 12% reduction, +8 king health at each rewind, +20% king damage. Neighbours +15% damage and +20% hp. +10% hp per adjacent gem (max 3).', V('orb', 0xffcc33, 0xff4466, 1.0, 0.5),
   { stats: { hp: 100 }, kingBuff: { shield: 60, shieldRegen: 4, armor: 0.12, regen: 1, dmg: 0.2 }, adj: { to: 'all', stats: { dmg: 0.15, hp: 0.2 } }, perAdj: { tag: 'gem', stats: { hp: 0.1 }, max: 3 }, tags: ['ward', 'gem', 'life'] });
 
 // =====================================================================================================
@@ -131,7 +131,7 @@ t('cinder_hound', 'Cinder Hound', '🔥', 2, 'hero', 'Burning pup: 9 damage 2 ti
   { arc: 130, stats: { hp: 85, dmg: 9, range: 1.6, rate: 2.0 }, attack: { type: 'melee', cleave: 2, status: { burn: 6, bleed: 1, dur: 3 } }, tags: ['melee', 'beast', 'fire'] });
 t('blood_knight', 'Blood Knight', '🩸', 2, 'hero', 'Crimson blade: 14 damage cleaving 2 with a bleed stack; heals itself 15% of damage dealt.', V('cylinder', 0x771122, 0xffaa99, 1.15, 0.5),
   { solid: true, arc: 130, stats: { hp: 190, dmg: 14, range: 1.7, rate: 1.3 }, attack: { type: 'melee', cleave: 2, status: { bleed: 1 } }, hooks: { hit: (g, o, e, dmg, src) => { if (src === o) g.healPiece(o, dmg * 0.15); } }, tags: ['melee', 'blood'] });
-t('crimson_altar', 'Crimson Altar', '🩸', 2, 'buff', 'Touching the king: +1.5 hp/s and +30 shield. Every death within 6 heals the king 2. Neighbours +20% hp.', V('box', 0x661122, 0xff4455, 0.7, 0.55),
+t('crimson_altar', 'Crimson Altar', '🩸', 2, 'buff', 'Touching the king: +12 king health at each rewind and +30 shield. Every death within 6 heals the king 2. Neighbours +20% hp.', V('box', 0x661122, 0xff4455, 0.7, 0.55),
   { stats: { hp: 80 }, kingBuff: { regen: 1.5, shield: 30, shieldRegen: 3 }, adj: { to: 'all', stats: { hp: 0.2 } }, hooks: { kill: (g, o, e) => { if (distP(o, e) <= 6) healKing(g, lv(o, 2)); } }, tags: ['ward', 'blood', 'life'] });
 
 // =====================================================================================================
@@ -143,7 +143,7 @@ t('thunder_knight', 'Thunder Knight', '🌩️', 3, 'hero', 'Armoured storm knig
 t('crusader', 'Crusader', '⚜️', 2, 'hero', 'Holy knight: 13 damage cleaving 2; each hit heals the most hurt neighbour for 30% of its damage.', V('cylinder', 0xddddee, 0xffdd66, 1.15, 0.5),
   { solid: true, arc: 130, stats: { hp: 170, dmg: 13, range: 1.7, rate: 1.2 }, attack: { type: 'melee', cleave: 2 },
     hooks: { hit: (g, o, e, dmg, src) => { if (src !== o) return; let w = null; for (const n of g.neighbors(o)) if (n.hp < n.maxHp && (!w || n.hp / n.maxHp < w.hp / w.maxHp)) w = n; if (w) g.healPiece(w, dmg * 0.3); } }, tags: ['melee', 'holy'] });
-t('paladin', 'Paladin', '🏇', 3, 'hero', 'Blessed bulwark: 320 hp, 18 damage cleaving 3, every hit heals ALL neighbours for 25% of damage. King touching: +1.5 hp/s, +30 shield. Neighbours +20% hp.', V('box', 0xeeeeff, 0xffcc44, 1.4, 0.58),
+t('paladin', 'Paladin', '🏇', 3, 'hero', 'Blessed bulwark: 320 hp, 18 damage cleaving 3, every hit heals ALL neighbours for 25% of damage. King touching: +12 king health at each rewind, +30 shield. Neighbours +20% hp.', V('box', 0xeeeeff, 0xffcc44, 1.4, 0.58),
   { solid: true, arc: 150, stats: { hp: 320, dmg: 18, range: 1.9, rate: 1.2 }, attack: { type: 'melee', cleave: 3 }, kingBuff: { regen: 1.5, shield: 30, shieldRegen: 3 }, adj: { to: 'all', stats: { hp: 0.2 } },
     hooks: { hit: (g, o, e, dmg, src) => { if (src === o) for (const n of g.neighbors(o)) if (n.hp < n.maxHp) g.healPiece(n, dmg * 0.25); } }, tags: ['melee', 'holy', 'life'] });
 t('glacier_wall', 'Glacier Wall', '🧊', 2, 'wall', 'Solid 2-hex ice wall: 220 hp, 15% less damage, attackers are slowed 50%, and an aura chills everything within 2 by 40%.', V('wall', 0x88ccee, 0xeaffff, 1.0, 0.6),

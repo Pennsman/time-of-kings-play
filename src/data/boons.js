@@ -14,7 +14,7 @@ export const boons = Object.fromEntries([
   B('tough_hide', 'Tough Hide', '🛡️', [], (l) => `All pieces +${pc(L([0.1, 0.18, 0.28], l))}% hp.`, { mods: (l) => ({ hp: L([0.1, 0.18, 0.28], l) }) }),
   B('far_sight', 'Far Sight', '🦅', ['ranged'], (l) => `Ranged and caster pieces +${pc(L([0.15, 0.25, 0.35], l))}% range.`, { tagMods: (l) => ({ ranged: { range: L([0.15, 0.25, 0.35], l) }, caster: { range: L([0.15, 0.25, 0.35], l) } }) }),
   B('king_might', "King's Might", '👑', [], (l) => `King damage +${pc(L([0.25, 0.5, 0.8], l))}%.`, { mods: (l) => ({ kingDmg: L([0.25, 0.5, 0.8], l) }) }),
-  B('fortitude', 'Fortitude', '❤️', [], (l) => `King +${L([15, 30, 50], l)} hp and +${L([0.3, 0.6, 1], l)} hp/s regen.`, { mods: (l) => ({ kingHp: L([15, 30, 50], l), kingRegen: L([0.3, 0.6, 1], l) }) }),
+  B('fortitude', 'Fortitude', '❤️', [], (l) => `King +${L([15, 30, 50], l)} hp and recovers ${Math.round(L([0.3, 0.6, 1], l) * 8)} health at each rewind.`, { mods: (l) => ({ kingHp: L([15, 30, 50], l), kingRegen: L([0.3, 0.6, 1], l) }) }),
   // ---- triggers / rule changes ----
   B('kill_command', 'Kill Command', '🎯', [], (l) => `Enemies under 50% hp take +${pc(L([0.2, 0.3, 0.4], l))}% damage from your pieces.`, {
     hooks: { hit(g, o, e, dmg, src) { if (e.hp > 0 && e.hp < e.maxHp * 0.5) guarded(o, () => g.damageEnemy(e, dmg * L([0.2, 0.3, 0.4], o.lvl), null, { pierceArmor: true })); } } }),
@@ -45,7 +45,7 @@ export const boons = Object.fromEntries([
   study('frost_study', 'Rime Study', '🧊', 'frost', { text: (l) => `Slows +${pc(L([0.15, 0.3, 0.45], l))}% stronger.`, fn: (l) => ({ slow: L([0.15, 0.3, 0.45], l) }) }, [{ dmg: 0.08, hp: 0.05 }, { dmg: 0.14, hp: 0.1 }, { dmg: 0.2, hp: 0.15 }]),
   B('storm_study', 'Tempest Study', '⚡', ['storm'], (l) => `Storm pieces +${pc(L([0.12, 0.2, 0.3], l))}% damage and +${pc(L([0.05, 0.1, 0.15], l))}% speed; mana regen +${L([0.3, 0.6, 1], l)}/s.`, {
     mods: (l) => ({ manaRegen: L([0.3, 0.6, 1], l) }), tagMods: (l) => ({ storm: { dmg: L([0.12, 0.2, 0.3], l), rate: L([0.05, 0.1, 0.15], l) } }) }),
-  B('holy_study', 'Litany', '✨', ['holy'], (l) => `Holy pieces +${pc(L([0.15, 0.25, 0.35], l))}% hp and +${pc(L([0.05, 0.1, 0.15], l))}% damage; king regen +${L([0.5, 1, 1.5], l)}/s.`, {
+  B('holy_study', 'Litany', '✨', ['holy'], (l) => `Holy pieces +${pc(L([0.15, 0.25, 0.35], l))}% hp and +${pc(L([0.05, 0.1, 0.15], l))}% damage; king recovers ${L([0.5, 1, 1.5], l) * 8} health at each rewind.`, {
     mods: (l) => ({ kingRegen: L([0.5, 1, 1.5], l) }), tagMods: (l) => ({ holy: { hp: L([0.15, 0.25, 0.35], l), dmg: L([0.05, 0.1, 0.15], l) } }) }),
   study('poison_study', 'Toxicology', '☠️', 'poison', { text: (l) => `Poison +${pc(L([0.15, 0.3, 0.45], l))}% stronger.`, fn: (l) => ({ poison: L([0.15, 0.3, 0.45], l) }) }, [{ dmg: 0.08, hp: 0 }, { dmg: 0.14, hp: 0.05 }, { dmg: 0.2, hp: 0.1 }]),
   B('shadow_study', 'Umbral Study', '🌑', ['shadow'], (l) => `Shadow pieces +${pc(L([0.12, 0.2, 0.3], l))}% damage; kills heal the king ${L([0.5, 1, 1.5], l)}.`, {

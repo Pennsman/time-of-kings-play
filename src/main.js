@@ -1,8 +1,8 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=14f59f9';
-import { data } from './data/index.js?v=14f59f9';
-import { Scene3D } from './render/scene.js?v=14f59f9';
-import { UI } from './ui/ui.js?v=14f59f9';
+import { Game, DT } from './sim/sim.js?v=2eb72d1';
+import { data } from './data/index.js?v=2eb72d1';
+import { Scene3D } from './render/scene.js?v=2eb72d1';
+import { UI } from './ui/ui.js?v=2eb72d1';
 
 const SAVE_KEY = 'timeofkings.v3';
 const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.chooseKing === 'function';
@@ -105,7 +105,7 @@ function finishRewind() {
   if (res.reset) { ui.kingBanner = `The king fell in round ${res.reached}. Best: round ${res.best.round}. Choose a king to try again.`; ui.sigs.own = ''; ui.banner('THE KING IS DEAD', 'bad', 3200, `Round ${res.reached} · best ${res.best.round}`); }
   else if (game.meta.won) { ui.banner('VICTORY', 'good', 3200, 'The king endures'); ui.showVictory(); }
   else {
-    ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds` + (res.combos.length ? ` · ${res.combos.length} fusion${res.combos.length > 1 ? 's' : ''}!` : ''));
+    ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds` + (res.healed ? ` · +${res.healed} health` : '') + (res.combos.length ? ` · ${res.combos.length} fusion${res.combos.length > 1 ? 's' : ''}!` : ''));
   }
 }
 
