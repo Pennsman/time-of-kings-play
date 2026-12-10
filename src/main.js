@@ -1,17 +1,21 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=5177113';
-import { data } from './data/index.js?v=5177113';
-import { Scene3D } from './render/scene.js?v=5177113';
-import { UI } from './ui/ui.js?v=5177113';
+import { Game, DT } from './sim/sim.js?v=cf06231';
+import { loadProfile, CHESTS } from './sim/profile.js?v=cf06231';
+import { data } from './data/index.js?v=cf06231';
+import { Scene3D } from './render/scene.js?v=cf06231';
+import { UI } from './ui/ui.js?v=cf06231';
 
 const SAVE_KEY = 'timeofkings.v3';
+const PROFILE_KEY = 'timeofkings.meta.v1'; // kings' levels, cards, chests: survives new games
 const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.chooseKing === 'function';
 const needKing = () => hasKings() && !game.meta.king;
 const SPEEDS = [1, 2, 3];
 const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.5; // tap -> halt, hang, then the rewind swings back
 
 const canvas = document.getElementById('view');
-const game = new Game(data);
+let stored = null;
+try { stored = JSON.parse(localStorage.getItem(PROFILE_KEY)); } catch { /* unreadable: start fresh */ }
+const game = new Game(data, { profile: loadProfile(stored) });
 
 // ---- load save (importMeta calls newRun; meta.shop is stored) ----
 function sanitize(m) {
@@ -40,7 +44,7 @@ let speed = 1, acc = 0, last = performance.now();
 let slowT = 0, slowDur = SLOW_TIME, fell = false, chargedShown = false;
 let rewT = 0, rewDur = 2.2, rewFrames = [], saveT = 0, hangT = 0;
 
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(game.exportMeta())); } catch { /* storage full or blocked */ } }
+function save() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(game.profile)); localStorage.setItem(SAVE_KEY, JSON.stringify(game.exportMeta())); } catch { /* storage full or blocked */ } }
 
 const ctrl = {
   save,
@@ -74,6 +78,7 @@ const ui = new UI({ game, scene, canvas, root: document.getElementById('ui'), ct
 // toast on combines (the sim emits 'combine' events when pieces merge)
 const origEmit = game.emit.bind(game);
 game.emit = (e) => {
+  if (e && e.type === 'eat') { const l = game.meta.layout.find((x) => x.uid === e.uid); ui.toast(`${data.pieces[e.food]?.icon || ''} ${data.pieces[l?.id]?.name || 'A hero'} ate ${data.pieces[e.food]?.name || e.food}`); ui.refresh(true); }
   if (e && e.type === 'combine') { const d = data.pieces[e.id]; ui.toast(`✨ Combined: ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
   origEmit(e);
 };
@@ -105,7 +110,9 @@ function finishRewind() {
   if (res.reset) { ui.kingBanner = `The king fell in round ${res.reached}. Best: round ${res.best.round}. Choose a king to try again.`; ui.sigs.own = ''; ui.banner('THE KING IS DEAD', 'bad', 3200, `Round ${res.reached} · best ${res.best.round}`); }
   else if (game.meta.won) { ui.banner('VICTORY', 'good', 3200, 'The king endures'); ui.showVictory(); }
   else {
-    ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds` + (res.healed ? ` · +${res.healed} health` : '') + (res.combos.length ? ` · ${res.combos.length} fusion${res.combos.length > 1 ? 's' : ''}!` : ''));
+    const w = res.rewards;
+    if (w) { for (const t of w.chests) ui.toast(`${CHESTS[t].icon} ${CHESTS[t].name} earned! Open it in the Royal Archive.`); if (w.levels) ui.toast('👑 Your king levelled up!'); }
+    ui.banner(`Round ${game.meta.round}`, 'good', 2600, `Survive ${game.target()} seconds` + (res.healed ? ` · +${res.healed} health` : '') + (w ? ` · +1 👑 +${w.xp} XP` : '') + (res.combos.length ? ` · ${res.combos.length} fusion${res.combos.length > 1 ? 's' : ''}!` : ''));
   }
 }
 

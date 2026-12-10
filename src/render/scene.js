@@ -1,10 +1,11 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=5177113';
-import { FX } from './fx.js?v=5177113';
-import { buildEnemyGeometry, buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, enemyTopY, enemyHover, pieceTop, tint, MAT_SOLID, MAT_GLOW } from './models.js?v=5177113';
-import { installCombined } from './pieceModels.js?v=5177113';
-import './roleModels.js?v=5177113';
+import * as H from '../sim/hex.js?v=cf06231';
+import { FX } from './fx.js?v=cf06231';
+import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=cf06231';
+import { installCombined } from './pieceModels.js?v=cf06231';
+import './roleModels.js?v=cf06231';
+import { EnemyView, animateHero } from './enemyAnim.js?v=cf06231';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -132,7 +133,7 @@ export class Scene3D {
     this._buildSky(); this._buildLights(); this._buildBoard(); this._buildKing();
     this.fx = new FX(sc);
     this.pieceGroups = new Map(); this.proxies = []; this.firstSync = true; this.lastCell = new Map();
-    this.etypes = new Map(); this.ehp = new Map(); this.projMeshes = new Map(); this.prevProjs = []; this.projHead = [];
+    this.enemyView = new EnemyView(this); this.projMeshes = new Map(); this.prevProjs = []; this.projHead = [];
     this._buildShadowsAndBars(); this._buildOverlays();
     this.ghostRoot = new THREE.Group(); this.ghostRoot.visible = false; sc.add(this.ghostRoot); this.ghostCache = new Map(); this.ghostSlots = []; this.ghostRings = []; this._gsig = ''; this.ghostInfo = null;
     this.ghostRed = new THREE.MeshBasicMaterial({ color: 0xff3a3a, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
@@ -225,7 +226,7 @@ export class Scene3D {
     this.blobs.frustumCulled = false; this.blobs.count = 0; this.blobs.renderOrder = 1; this.scene.add(this.blobs);
     const bg = new THREE.PlaneGeometry(1, 1);
     const mk = (opacity) => { const m = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ transparent: true, opacity, depthTest: false, depthWrite: false, toneMapped: false }), BAR_CAP); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BAR_CAP * 3), 3); m.frustumCulled = false; m.count = 0; m.renderOrder = 20; this.scene.add(m); return m; };
-    this.barBg = mk(0.75); this.barFg = mk(1); this.bars = [];
+    this.barBg = mk(0.75); this.barFg = mk(1); this.bars = []; this.bars.cap = BAR_CAP - 8;
   }
   _buildOverlays() {
     const sc = this.scene;
@@ -443,17 +444,21 @@ export class Scene3D {
       const u = g.userData, num = ((l.q + 10) * 31 + (l.r + 10)) * 8 + l.rot;
       if (num !== u.num) { u.num = num; u.info = this._cellInfo(l); this._layoutCells(g); }
       const tx = u.info.cx + (vp?.ox || 0), tz = u.info.cz + (vp?.oz || 0), k = 1 - Math.exp(-dt * (vp && (vp.ox || vp.oz) ? 10 : 16));
+      const px = g.position.x, pz = g.position.z;
       g.position.x = lerp(g.position.x, tx, k); g.position.z = lerp(g.position.z, tz, k);
       if (Math.abs(g.position.x - tx) < 0.002) g.position.x = tx; if (Math.abs(g.position.z - tz) < 0.002) g.position.z = tz;
       // rotation: shortest path
-      const target = (vp?.face != null ? -vp.face : -H.dirAngle(l.rot)) + u.yaw0; let cur = u.models[0].rotation.y, d = target - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); const ny = Math.abs(d) < 0.003 ? target : cur + d * k;
+      const target = (vp?.face != null ? -vp.face : -H.dirAngle(l.rot)) + u.yaw0; let cur = u.yaw ?? u.models[0].rotation.y, d = target - cur; d = Math.atan2(Math.sin(d), Math.cos(d)); const ny = Math.abs(d) < 0.003 ? target : cur + d * k;
+      u.yaw = ny;
       // pop-in
       const age = this.time - u.born; let sc = 1; if (age < 0.4) { const t = age / 0.4, c1 = 2.2; sc = 1 + c1 * Math.pow(t - 1, 3) + (c1 - 1) * Math.pow(t - 1, 2); sc = Math.max(0.05, sc); }
       // hit pulse
       if (vp) { if (vp.hp < u.hp - 0.01) u.pulse = 1; u.hp = vp.hp; }
       u.pulse = Math.max(0, u.pulse - dt * 5); sc *= 1 + 0.14 * u.pulse; g.scale.setScalar(sc);
+      const hero = def.kind === 'hero' && u.models.length === 1;
+      if (hero) animateHero(game, u, u.models[0], rk > 0 ? undefined : game.run.pieces.find(p => p.uid === l.uid), ny, Math.hypot(g.position.x - px, g.position.z - pz), dt);
       for (let i = 0; i < u.models.length; i++) {
-        const m = u.models[i]; m.rotation.y = ny; const fl = m.userData.float; if (fl) { fl.position.y = Math.sin(this.time * 2 + l.uid + i) * 0.05; fl.rotation.y = this.time * 1.1 + l.uid + i; }
+        const m = u.models[i]; if (!hero) m.rotation.y = ny; const fl = m.userData.float; if (fl) { fl.position.y = Math.sin(this.time * 2 + l.uid + i) * 0.05; fl.rotation.y = this.time * 1.1 + l.uid + i; }
       }
       if (vp && vp.hp < vp.maxHp * 0.999) this.bars.push({ x: g.position.x, y: pieceTop(def) * u.bs + 0.2 + (u.bs > 1 ? 0.1 : 0), z: g.position.z, w: 0.95, f: vp.hp / vp.maxHp, c: 0x5de07a, c2: 0xe0a040 });
     }
@@ -488,40 +493,6 @@ export class Scene3D {
       const r = new THREE.Mesh(geos.rail, mats.rail); r.scale.set(d * 0.8, 1, 0.14); r.position.set(mx, 0, mz); r.rotation.y = ang; s.add(r);
     }
     return s;
-  }
-
-  // ------------------------------------------------------------------ enemies
-  _etype(defId) {
-    let t = this.etypes.get(defId); if (t) return t;
-    const def = this.game.data.enemies[defId]; const { solid, glow } = buildEnemyGeometry(def);
-    const mk = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, ENEMY_CAP); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(ENEMY_CAP * 3), 3); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; };
-    t = { def, solid: solid ? mk(solid, MAT_SOLID) : null, glow: glow ? mk(glow, MAT_GLOW) : null, n: 0, top: enemyTopY(def), hover: enemyHover(def), scale: 1 };
-    this.etypes.set(defId, t); return t;
-  }
-  _syncEnemies(view, dt) {
-    for (const t of this.etypes.values()) t.n = 0;
-    const nextHp = new Map(); let nb = 0; const T = this.time;
-    for (const e of view.enemies) {
-      const t = this._etype(e.def); if (t.n >= ENEMY_CAP) continue;
-      const def = t.def, dist = Math.hypot(e.x, e.z);
-      const fade = clamp((15.6 - dist) / 5.5, 0, 1), dark = 0.08 + 0.92 * fade * fade * (3 - 2 * fade) * 1;
-      const prev = this.ehp.get(e.id); let flash = prev ? Math.max(0, prev.flash - dt * 6) : 0; if (prev && e.hp < prev.hp - 0.01) flash = 1; nextHp.set(e.id, { hp: e.hp, flash });
-      const fly = t.hover > 0, spd = def?.speed || 1;
-      const bob = fly ? Math.sin(T * 2.4 + e.id * 1.3) * 0.14 : Math.abs(Math.sin(T * (2.5 + spd * 2.2) + e.id)) * 0.07;
-      const lean = def?.ai === 'dash' ? 0.12 : fly ? 0.1 : 0.04;
-      const sx = 1 + (fly ? 0 : Math.sin(T * (5 + spd * 2) + e.id) * 0.02);
-      _o.position.set(e.x, t.hover + bob, e.z); _o.rotation.set(0, -e.face, -lean); _o.scale.set(1, sx, 1); _o.updateMatrix();
-      const i = t.n++; if (t.solid) t.solid.setMatrixAt(i, _o.matrix); if (t.glow) t.glow.setMatrixAt(i, _o.matrix);
-      const f = 1 + flash * 1.6; let tr = 1, tg = 1, tb = 1;
-      if (e.poison > 0 || e.bleed > 0 || e.curse || e.status) { const st = e.status || e; if (st.curse) { tr = 0.85; tg = 0.65; tb = 1.3; } if (st.bleed > 0) { tg *= 0.75; tb *= 0.75; tr *= 1.2; } if (st.poison > 0) { tr *= 0.75; tg *= 1.2; tb *= 0.75; } }
-      _c.setRGB(dark * f * tr, dark * (1 + flash * 0.9) * tg, dark * (1 + flash * 0.9) * tb); if (t.solid) t.solid.setColorAt(i, _c);
-      const gl = 0.3 + 0.7 * fade; _c.setRGB(gl, gl, gl); if (t.glow) t.glow.setColorAt(i, _c);
-      // blob shadow
-      const rad = (def?.radius ?? 0.35) * 1.5; _o.position.set(e.x, 0.03, e.z); _o.rotation.set(0, 0, 0); _o.scale.set(rad * (fly ? 0.7 : 1), 1, rad * (fly ? 0.7 : 1)); _o.updateMatrix(); this.blobs.setMatrixAt(nb++, _o.matrix);
-      if (e.hp < e.maxHp * 0.999 && this.bars.length < BAR_CAP - 8) this.bars.push({ x: e.x, y: t.hover + t.top + 0.25, z: e.z, w: Math.max(0.55, (def?.radius ?? 0.35) * 1.8), f: Math.max(0, e.hp / e.maxHp), c: 0xff5a4a, c2: 0xff5a4a, a: fade });
-    }
-    this.ehp = nextHp; this.blobs.count = nb; this.blobs.instanceMatrix.needsUpdate = true;
-    for (const t of this.etypes.values()) for (const m of [t.solid, t.glow]) if (m) { m.count = t.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
 
   // ------------------------------------------------------------------ projectiles
@@ -652,7 +623,7 @@ export class Scene3D {
     const rk = opts.rewind || 0;
     this._look(rk, dt); this._updateCamera(dt);
     this.bars.length = 0;
-    this._syncPieces(view, rk, dt); this._syncEnemies(view, dt); this._syncProjs(view, dt); this._syncKing(view, dt);
+    this._syncPieces(view, rk, dt); this.enemyView.sync(view, dt, !!(opts.rewinding || rk >= 1), opts.rewinding ? null : events); this._syncProjs(view, dt); this._syncKing(view, dt);
     this._syncTiles(); this._syncOverlays(dt); if (this.menu) this.bars.length = 0; this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
     this.sky.position.copy(this.cam.position);
     this.renderer.render(this.scene, this.cam);

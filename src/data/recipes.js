@@ -1,5 +1,6 @@
 // Time of Kings: merge recipes (unordered pairs). Pieces auto-merge when placed next to a partner.
 // Tier 2 = base+base, tier 3 = T2+base (or T2+T2), tier 4 = T3+base. Every shop base appears at least once.
+import { foodRecipes } from './food.js?v=cf06231';
 export const recipes = [
   // ---- tier 2: heroes + items
   { a: 'archer', b: 'fire_oil', out: 'fire_archer' },
@@ -156,5 +157,7 @@ export const recipes = [
   { a: 'grave_caller', b: 'hex_totem', out: 'banshee' },
   { ins: ['soul_pyre', 'banshee', 'soul_lantern'], out: 'soul_sovereign' },
 ];
+
+recipes.push(...foodRecipes);
 
 for (const r of recipes) { r.ins = r.ins || [r.a, r.b]; r.a = r.ins[0]; r.b = r.ins[1]; }

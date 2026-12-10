@@ -1,6 +1,6 @@
 // Time of Kings v2: new bases, fusions and king-only uniques. Merged into the pieces export by pieces.js.
 // Themes: poison, shadow/souls, plant, machine, gem, beast, blood, storm, holy, fire, frost. Hook vocabulary: see docs/V2-CONTRACT.md.
-import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=5177113';
+import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=cf06231';
 
 export const pieces2 = {};
 const add = (d) => { pieces2[d.id] = d; };
@@ -161,7 +161,7 @@ t('warlord_cleaver', "Warlord's Cleaver", '🪓', 1, 'hero', 'Huge axe: 16 damag
 t('war_drum', 'War Drum', '🥁', 1, 'buff', 'Neighbouring heroes +10% speed; whenever the king is hurt they gain +25% more speed for 3 s.', V('cylinder', 0x884422, 0xffcc66, 0.6, 0.45),
   { ...KO('warlord'), cost: 21, stats: { hp: 55 }, adj: { to: 'all', stats: { rate: 0.1 }, kinds: ['hero'] }, tags: ['buff', 'blood'],
     hooks: { kingHurt: (g, o) => { o.mem.rage = 3; }, tick: (g, o, dt) => { o.mem.rage = Math.max(0, (o.mem.rage || 0) - dt); nbrBuff(g, o, 'rate', o.mem.rage > 0 ? 0.25 : 0, 'drum'); } } });
-t('trophy_rack', 'Trophy Rack', '🏆', 1, 'buff', 'Each kill adds a trophy: neighbours +1% damage per trophy (max 40%), and every 8 kills pays 1 gold.', V('box', 0x665544, 0xffdd66, 0.9, 0.45),
+t('trophy_rack', 'Trophy Rack', '🏆', 1, 'buff', 'Lasts for one fight only. Each kill adds a trophy: neighbours +1% damage per trophy (max 40%), and every 8 kills pays 1 gold. Trophies reset when time rewinds.', V('box', 0x665544, 0xffdd66, 0.9, 0.45),
   { ...KO('warlord'), cost: 18, stats: { hp: 55 }, tags: ['buff', 'gold'],
     hooks: { kill: (g, o) => { o.mem.k = (o.mem.k || 0) + 1; if (o.mem.k % 8 === 0) addGold(g, 1); }, tick: (g, o) => nbrBuff(g, o, 'dmg', Math.min(0.4, 0.01 * (o.mem.k || 0)), 'trophy') } });
 // ---- Thorn: walls, thorns, retaliation

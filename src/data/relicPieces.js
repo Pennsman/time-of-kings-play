@@ -1,6 +1,6 @@
 // Relics stand on the board. Each owned relic has a body (`relic_<id>`): it takes space (often several hexes) and can lend
 // its neighbours something. The relic's global effect (relics.js) works only while its body is placed.
-import { thorns, V } from './pieceKit.js?v=5177113';
+import { thorns, V } from './pieceKit.js?v=cf06231';
 
 const ONE = [[0, 0]], LINE2 = [[0, 0], [1, 0]], LINE3 = [[0, 0], [1, 0], [2, 0]], TRI = [[0, 0], [1, 0], [0, 1]], ARC = [[0, 0], [0, -1], [-1, -1]];
 const H = ['hero', 'turret'];
@@ -16,7 +16,7 @@ const BODY = {
   venom_vial: [ONE, V('cylinder', 0x66cc33, 0xccff77, 0.6, 0.36), 8, { adj: byTag('poison', { dmg: 0.25 }) }],
   shadow_cloak: [LINE2, V('cone', 0x221133, 0x9966ff, 0.8, 0.45), 10, { adj: byTag('shadow', { dmg: 0.2 }) }],
   briar_crown: [LINE3, V('wall', 0x2f6a2f, 0x99dd55, 0.9, 0.6), 70, { solid: true, onDamaged: thorns({ mulDmg: 0.8, flat: 3 }), adj: byTag('plant', { hp: 0.3 }) }],
-  gear_box: [LINE2, V('box', 0x778899, 0xffcc66, 0.7, 0.55), 14, { adj: near({ rate: 0.15 }, { kinds: H }) }],
+  gear_box: [LINE2, V('box', 0x778899, 0xffcc66, 0.7, 0.55), 14, { adjScale: [{ per: 'trap', give: 'machine', stats: { rate: 0.1 } }, { per: 'machine', give: 'trap', stats: { dmg: 0.1 } }] }],
   cut_gem: [ONE, V('orb', 0x66eeff, 0xffffff, 0.9, 0.38), 10, { adj: near({ dmg: 0.15, range: 0.1 }, { kinds: H }) }],
   beast_horn: [LINE2, V('cone', 0xccbb99, 0x886644, 0.8, 0.45), 14, { adj: byTag('beast', { dmg: 0.25, rate: 0.1 }) }],
   blood_chalice: [ONE, V('cylinder', 0xaa1122, 0xff6677, 0.8, 0.38), 10, { adj: byTag('blood', { dmg: 0.25 }) }],

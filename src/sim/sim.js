@@ -1,6 +1,8 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=5177113';
-import * as H from './hex.js?v=5177113';
+import { FOODS, usableFood } from '../data/food.js?v=cf06231';
+import { awardRound, researchLevel, researchBoost } from './profile.js?v=cf06231';
+import { makeRng } from './rng.js?v=cf06231';
+import * as H from './hex.js?v=cf06231';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -17,11 +19,11 @@ const PIECE_R = 0.72;
 /** Melee heroes patrol a zone around their tile: they walk out to an enemy inside it, and walk home when it is clear. */
 /** Turret projectiles hit anything in their path, your own pieces included, at this fraction of their damage. */
 export const FRIENDLY_FIRE = 0.6;
-/** King healing never happens mid-fight: it is saved up and applied when time rewinds, at most this fraction of max health per round. */
-export const HEAL_CAP = 0.3;
+/** The king never heals by himself. Healing from pieces, relics and boons is rare: it is saved up and applied when time rewinds, at most this fraction of max health per round. */
+export const HEAL_CAP = 0.1;
 /** A point of king regen (hp/s) is worth this much healing at each rewind. */
-export const REGEN_HEAL = 8;
-export const LEASH = { zone: 2.6, maxRange: 2.6, speed: 3.4, aggro: 2.5 };
+export const REGEN_HEAL = 2;
+export const LEASH = { zone: 2.6, maxRange: 2.6, speed: 1.7, aggro: 2.5 };
 /** rotate an axial offset by k sixth-turns (clockwise on screen, matches DIRS order) */
 export const rotOff = (o, k) => { let [q, r] = o; for (let i = 0; i < ((k % 6) + 6) % 6; i++) [q, r] = [-r, q + r]; return [q, r]; };
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return Math.abs(d); };
@@ -42,6 +44,8 @@ export class Game {
     // rarity: bases declare def.rarity (default 0); a combined piece is one rarity above its best ingredient
     for (const d of Object.values(data.pieces)) if (d.rarity == null && d.shop) d.rarity = 0;
     for (let i = 0; i < 8; i++) for (const r of data.recipes) { const o = data.pieces[r.out]; if (o && r.ins.every(x => data.pieces[x]?.rarity != null)) o.rarity = Math.min(5, Math.max(...r.ins.map(x => data.pieces[x].rarity)) + 1); }
+    this.madeFrom = new Map(data.recipes.map(r => [r.out, r.ins]));
+    this.profile = opts.profile || null; // progress that outlives runs (sim/profile.js); null = no research, no rewards
     this.kings = data.kings || {}; this.relics = data.relics || {}; this.boons = data.boons || {};
     this._mods = {}; this._tagMods = {}; this._king = null; this._owners = []; this._relics = []; this._boons = []; this._fd = 0;
     this.allTiles = !!opts.allTiles; // tests / sandboxes: the whole board is unlocked
@@ -193,7 +197,7 @@ export class Game {
     const t = this.run.t; p.hitT = t;
     if (src && src.defId !== undefined && src.weakUntil > t) dmg *= 1 - src.weak;
     if (p.def.onDamaged) dmg = p.def.onDamaged(this, p, src, dmg) ?? dmg;
-    const armor = p.def.stats?.armor ? this.stat(p, 'armor') : 0; if (armor > 0 && dmg > 0) dmg = Math.max(1, dmg - armor); // armor is flat, every hit still does 1
+    const armor = (p.def.stats?.armor ? this.stat(p, 'armor') : 0) + (p.armorAdd || 0); if (armor > 0 && dmg > 0) dmg = Math.max(1, dmg - armor); // armor is flat, every hit still does 1
     p.hp -= dmg;
     this.emit({ type: 'phit', x: p.x, z: p.z, dmg });
     if (p.hp <= 0) { p.dead = true; this.run.deadUids.add(p.uid); this.emit({ type: 'pdie', x: p.x, z: p.z, uid: p.uid }); this.recompute(); this.fire('pieceLost', p); }
@@ -384,7 +388,9 @@ export class Game {
     for (const c of this.planCombos()) {
       const a = this.meta.layout.find(x => x.uid === c.uids[0]), others = c.uids.slice(1).map(u => this.meta.layout.find(x => x.uid === u)); if (!a || others.some(o => !o)) continue;
       this.meta.layout = this.meta.layout.filter(x => !others.includes(x));
-      a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); a.inv += others.reduce((t, o) => t + o.inv, 0); res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
+      a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); a.inv += others.reduce((t, o) => t + o.inv, 0);
+      for (const o of others) for (const k in o.food || {}) a.food = { ...a.food, [k]: (a.food?.[k] || 0) + o.food[k] }; // eaten food carries into the fusion
+      res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
     }
     if (res.length) { this.recompute(); for (const r of res) { this.emit({ type: 'combine', x: H.cellX(r.q, r.r), z: H.cellZ(r.q, r.r), id: r.id, uid: r.uid }); this.fire('fuse', r.id); } }
     return res;
@@ -413,11 +419,31 @@ export class Game {
     const kb = { regen: 0, shield: 0, shieldRegen: 0, armor: 0, dmg: 0 };
     for (const g of pieces) {
       const a = g.def.adj;
-      if (a) { const sides = SIDES[a.to || 'all']; const lvlMul = 1 + 0.35 * (g.lvl - 1);
+      if (a) { const sides = SIDES[a.to || 'all']; const lvlMul = (1 + 0.35 * (g.lvl - 1)) * this.researchEffect(g);
         for (const { p: n, dirs } of g.nbrs) { if (!dirs.some(dir => sides.includes(((dir - g.rot) % 6 + 6) % 6))) continue;
           if (a.kinds && !a.kinds.includes(n.def.kind)) continue; if (a.ids && !a.ids.includes(n.id)) continue; if (a.tags && !(n.def.tags || []).some(t => a.tags.includes(t))) continue;
           for (const k in a.stats) n.buffs[k] = (n.buffs[k] || 0) + a.stats[k] * lvlMul; } }
-      if (g.ring1 && g.def.kingBuff) { const b = g.def.kingBuff, m = 1 + 0.35 * (g.lvl - 1); for (const k in b) kb[k] = (kb[k] || 0) + b[k] * m; }
+      if (g.ring1 && g.def.kingBuff) { const b = g.def.kingBuff, m = (1 + 0.35 * (g.lvl - 1)) * this.researchEffect(g); for (const k in b) kb[k] = (kb[k] || 0) + b[k] * m; }
+    }
+    // adjScale: [{per, give, stats}] — every piece tagged `give` gains stats for each `per`-tagged piece touching this one
+    for (const g of pieces) for (const s of g.def.adjScale || []) {
+      const n = g.nbrs.filter(e => e.p.def.tags?.includes(s.per)).length; if (!n) continue;
+      for (const p of pieces) if (p !== g && p.def.tags?.includes(s.give)) for (const k in s.stats) p.buffs[k] = (p.buffs[k] || 0) + s.stats[k] * n * (1 + 0.35 * (g.lvl - 1));
+    }
+    // food: portions eaten for good (stored on the layout entry) plus portions shared by neighbouring trees
+    for (const p of pieces) {
+      const have = { ...(this.meta.layout.find(l => l.uid === p.uid)?.food || {}) };
+      for (const { p: n } of p.nbrs) for (const k in n.def.grants || {}) have[k] = (have[k] || 0) + n.def.grants[k];
+      const fx = Object.fromEntries(usableFood(p.def, have)), amt = (k) => (fx[k] || 0) * FOODS[k].per;
+      p.food = fx; p.hpAdd = amt('almond'); p.moveMul = 1 + amt('banana'); p.armorAdd = amt('coconut'); p.regen = amt('avocado');
+      if (fx.jaboticaba) p.buffs.dmg = (p.buffs.dmg || 0) + amt('jaboticaba');
+      if (fx.coffee) p.buffs.rate = (p.buffs.rate || 0) + amt('coffee');
+    }
+    // research: permanent small boosts bought with chest cards
+    if (this.profile) for (const p of pieces) {
+      p.research = researchLevel(this.profile, p.id, this.madeFrom); const b = researchBoost(p.def, p.research);
+      for (const k of ['dmg', 'rate', 'hp']) if (b[k]) p.buffs[k] = (p.buffs[k] || 0) + b[k];
+      if (b.armor) p.armorAdd += b.armor;
     }
     // perAdj: gain stats per adjacent piece carrying a tag; tag mods and global mods from king/relics/boons
     const tm = this._tagMods, gm = this._mods;
@@ -426,7 +452,7 @@ export class Game {
       for (const tag of p.def.tags || []) { const t = tm[tag]; if (t) for (const k in t) p.buffs[k] = (p.buffs[k] || 0) + t[k]; }
       for (const k of ['dmg', 'rate', 'hp', 'range']) if (gm[k]) p.buffs[k] = (p.buffs[k] || 0) + gm[k];
     }
-    for (const p of pieces) { p.maxHp = this.stat(p, 'hp') || 1; if (p._fresh) p.hp = p.maxHp; else p.hp = Math.min(p.hp, p.maxHp); if (p.def.onPlace && p._fresh) p.def.onPlace(this, p); }
+    for (const p of pieces) { p.maxHp = (this.stat(p, 'hp') || 1) + (p.hpAdd || 0); if (p._fresh) p.hp = p.maxHp; else p.hp = Math.min(p.hp, p.maxHp); if (p.def.onPlace && p._fresh) p.def.onPlace(this, p); }
     run.pieces = pieces; run.kb = kb;
     // A king with `mana` has exactly that much, plus pieces that explicitly add to the pool.
     const km = this.kings[this.meta.king]?.mana;
@@ -526,6 +552,7 @@ export class Game {
     const combos = this.combineAll();
     this.fire('roundWon');
     const cleared = m.round;
+    const rewards = this.profile ? awardRound(this.profile, m.king, cleared) : null;
     const k = this.run.king, healed = Math.max(0, Math.min(this.resetHeal(), k.maxHp - k.hp));
     m.wound = Math.max(0, k.maxHp - k.hp - healed);
     m.gold += GOLD.bonusBase + GOLD.bonusPer * m.round + Math.round(this.mod('goldBonus')); // flat round-clear bonus
@@ -534,11 +561,12 @@ export class Game {
     m.rolls = 0; this.newRun(); this.rollShop();
     let offer = null;
     if (!m.won && m.king != null) { if (cleared % 3 === 0 && Object.keys(this.relics).length) offer = this.makeOffer('relic'); else if (cleared % 3 === 2 && Object.keys(this.boons).length) offer = this.makeOffer('boon'); }
-    return { success: true, reset: false, combos, offer, healed: Math.round(healed) };
+    return { success: true, reset: false, combos, offer, rewards, healed: Math.round(healed) };
   }
 
   step() {
     const run = this.run; if (run.over) return;
+    if (run.tick === 0) this.feed();
     run.t += DT; run.tick++; const t = run.t;
     if (run.tick === 1) this.fire('fightStart');
     // spawns
@@ -551,7 +579,7 @@ export class Game {
     if (k.shieldMax > 0) k.shield = Math.min(k.shieldMax, k.shield + (kb.shieldRegen || 1) * DT);
     k.cd -= DT; if (k.cd <= 0) { const e = this.nearestEnemy(0, 0, 3.2); if (e) { k.cd = 1 / ((kd?.zapRate ?? (1 / 0.7)) * (1 + this.mod('rate'))); this.shoot({ side: 'p', x: 0, z: 0, tx: e.x, tz: e.z, dmg: (kd?.zap ?? 9) * (1 + (kb.dmg || 0) + this.mod('kingDmg')), speed: 14, color: 0xffd34d }); } }
     // pieces
-    for (const p of run.pieces.slice()) { if (p.dead) continue; this.tickPiece(p); }
+    for (const p of run.pieces.slice()) { if (p.dead) continue; if (p.regen && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * p.regen * DT); this.tickPiece(p); }
     // enemies
     const cursed = []; for (const e of run.enemies) if (e.curseUntil > t) { e.hp0 = e.hp; cursed.push(e); }
     for (const e of run.enemies) if (!e.dead) this.tickEnemy(e);
@@ -561,6 +589,22 @@ export class Game {
     run.enemies = run.enemies.filter(e => !e.dead);
     if (run.tick % 6 === 0) { run.frames.push(this.frame()); }
   }
+  /** As a fight starts, each food is eaten by one hero touching it (picked at random), who keeps the buff for good. */
+  feed() {
+    const m = this.meta, eaten = [];
+    for (const f of this.run.pieces) {
+      if (!f.def.food || f.nbrs.some(n => n.p.def.feedOn)) continue; // food beside a sapling is saved for it
+      const heroes = f.nbrs.map(n => n.p).filter(p => p.def.kind === 'hero').sort((a, b) => a.uid - b.uid); if (!heroes.length) continue;
+      const h = heroes[Math.floor(makeRng(Game.hash(`eat|${m.seed}|${m.round}|${f.uid}`))() * heroes.length)];
+      const l = m.layout.find(x => x.uid === h.uid); l.food = { ...l.food, [f.def.food]: (l.food?.[f.def.food] || 0) + 1 };
+      eaten.push(f.uid); this.emit({ type: 'eat', x: h.x, z: h.z, uid: h.uid, food: f.def.food });
+    }
+    if (!eaten.length) return;
+    m.layout = m.layout.filter(l => !eaten.includes(l.uid)); this.recompute();
+    for (const p of this.run.pieces) p.hp = p.maxHp;
+  }
+  /** How much research strengthens what a support piece gives to others (1 = not researched). */
+  researchEffect(p) { return this.profile ? 1 + (researchBoost(p.def, researchLevel(this.profile, p.id, this.madeFrom)).effect || 0) : 1; }
   spawn(s, slot) {
     const def = this.data.enemies[s.id]; if (!def) return; const run = this.run;
     let base = s.ang; if (s.wv !== undefined) { const m = this.meta; base = makeRng(Game.hash(`ang|${m.seed}|${m.king}|${s.wv}`))() * Math.PI * 2 + (s.ang - s.a0); } // each wave has its own flank, fixed for the whole run and reshuffled with each new king
@@ -581,7 +625,7 @@ export class Game {
     let gx = p.hx, gz = p.hz, stop = 0.05;
     if (tgt) { gx = tgt.x; gz = tgt.z; stop = reach + tgt.radius; }
     const dx = gx - p.x, dz = gz - p.z, d = Math.hypot(dx, dz); if (d <= stop) { if (!tgt) p.face = undefined; return; }
-    const st = Math.min(d - stop, LEASH.speed * DT); let nx = p.x + dx / d * st, nz = p.z + dz / d * st;
+    const st = Math.min(d - stop, LEASH.speed * (p.moveMul || 1) * DT); let nx = p.x + dx / d * st, nz = p.z + dz / d * st;
     const kd = Math.hypot(nx, nz); if (kd < 1.15) { nx *= 1.15 / (kd || 1); nz *= 1.15 / (kd || 1); }
     const zd = Math.hypot(nx - p.zx, nz - p.zz); if (zd > p.zr) { nx = p.zx + (nx - p.zx) / zd * p.zr; nz = p.zz + (nz - p.zz) / zd * p.zr; }
     const mx = nx - p.x, mz = nz - p.z; if (!mx && !mz) return;

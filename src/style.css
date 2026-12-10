@@ -280,3 +280,41 @@ img.art { width: 1.5em; height: 1.5em; object-fit: contain; vertical-align: midd
 .rrow img.art, .kst img.art { width: 34px; height: 34px; }
 .silic img.art, .sil img.art { filter: brightness(0) invert(.12); }
 @media (max-width: 520px) { .shopslot .ic img.art { width: 44px; height: 44px; } .shopslot { min-height: 86px; } .panel .big img.art { width: 48px; height: 48px; } }
+
+.note.food { color: #ffe3a8; }
+.note.food img.art { width: 22px; height: 22px; }
+
+/* ---------- king portraits and the Royal Archive ---------- */
+img.art.kface { width: 44px; height: 44px; }
+.kbadge { overflow: hidden; }
+.kbadge img.art.kface { width: 34px; height: 34px; }
+.kcard .kcrown { min-width: 46px; text-align: center; }
+h2 img.art.kface { width: 56px; height: 56px; }
+.count { display: inline-block; min-width: 18px; border-radius: 9px; background: #c0302a; color: #fff; font-size: 12px; padding: 0 5px; }
+.archive .card { width: min(560px, 100%); display: flex; flex-direction: column; }
+.abody { display: flex; flex-direction: column; gap: 8px; }
+.abody h3 { margin: 8px 0 0; font-size: 15px; }
+.abody h3 small { color: var(--gold-l); font-weight: 400; }
+.pbar { display: block; height: 7px; border-radius: 4px; background: rgba(255,255,255,.13); overflow: hidden; }
+.pbar > i { display: block; height: 100%; background: linear-gradient(90deg, #d8962a, #ffe08a); }
+.meter { position: relative; padding: 12px 12px 12px 0; }
+.meter .mark { position: absolute; top: 3px; transform: translateX(-70%); font-size: 18px; }
+.meter .mark.got { opacity: .35; }
+.chests, .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.chest, .rtile { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; background: #1d1724; border: 2px solid rgba(255,255,255,.14); border-radius: 12px; padding: 8px; color: var(--txt); }
+.chest > span { font-size: 30px; }
+.chest.gold, .chest.king { border-color: var(--gold); }
+.rtile img.art { width: 52px; height: 52px; }
+.rtile b { font-size: 13px; }
+.rtile small { font-size: 11px; opacity: .8; }
+.rtile .pbar { width: 100%; }
+.rtile .pips { color: var(--gold-l); letter-spacing: 2px; }
+.rtile.ready { border-color: var(--gold); box-shadow: 0 0 10px -3px var(--gold); }
+.rtile .btn { min-height: 34px; font-size: 12px; width: 100%; }
+.loot { display: flex; flex-wrap: wrap; gap: 8px; background: #261d30; border-radius: 12px; padding: 8px; }
+.loot span { display: flex; flex-direction: column; align-items: center; width: 72px; text-align: center; }
+.loot img.art { width: 44px; height: 44px; }
+.loot small { font-size: 11px; opacity: .8; }
+.krow { display: flex; gap: 10px; align-items: center; }
+.krow > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.note.research { color: #bfe3ff; }

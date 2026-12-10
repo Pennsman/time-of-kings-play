@@ -68,173 +68,7 @@ export class Builder {
 export const MAT_SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.78, metalness: 0.06 });
 export const MAT_GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
-// ------------------------------------------------------------------ enemies
 const vis = (def) => def.vis || {};
-const FALLBACK_ENEMY = { vis: { shape: 'cylinder', color: 0xaa3322, accent: 0xffcc66, h: 0.9, r: 0.3 } };
-
-function humanoid(b, def, o = {}) {
-  const v = vis(def), h = v.h ?? 0.9, r = v.r ?? 0.3, col = v.color ?? 0xaa3322, acc = v.accent ?? 0xffcc66;
-  const lean = o.lean || 0;
-  b.p('box', tint(col, 0.6), [r * 0.55, h * 0.32, r * 0.5], [0, h * 0.16, -r * 0.42]);
-  b.p('box', tint(col, 0.6), [r * 0.55, h * 0.32, r * 0.5], [0, h * 0.16, r * 0.42]);
-  b.p('tcone', col, [r * 0.95, h * 0.46, r * 0.95], [lean * 0.3, h * 0.5, 0], { rz: -lean });
-  b.p('sph', mix(col, 0xe8c4a0, 0.65), [r * 0.55, r * 0.55, r * 0.55], [lean, h * 0.86, 0]);
-  b.p('sph', 0xffffff, [0.05, 0.05, 0.05], [lean + r * 0.5, h * 0.89, -r * 0.2], { glow: true });
-  b.p('sph', 0xffffff, [0.05, 0.05, 0.05], [lean + r * 0.5, h * 0.89, r * 0.2], { glow: true });
-}
-
-const ENEMY_MODELS = {
-  raider(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    humanoid(b, def);
-    b.p('tcone', tint(col, 0.7), [r * 0.62, h * 0.18, r * 0.62], [0, h * 0.99, 0]); // helmet
-    b.p('box', acc, [r * 0.12, h * 0.1, r * 0.2], [r * 0.5, h * 0.92, 0]);
-    b.p('box', 0xcfd3da, [r * 1.5, r * 0.14, r * 0.14], [r * 1.25, h * 0.55, r * 0.8]); // sword
-    b.p('box', acc, [r * 0.12, r * 0.4, r * 0.12], [r * 0.5, h * 0.55, r * 0.8]);
-    b.p('cyl', tint(col, 0.8), [r * 0.55, r * 0.1, r * 0.55], [r * 0.45, h * 0.52, -r * 0.8], { rz: Math.PI / 2 }); // buckler
-  },
-  slinger(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('cone', col, [r * 1.1, h * 0.75, r * 1.1], [0, h * 0.375, 0]); // robe
-    b.p('sph', mix(col, 0xe8c4a0, 0.7), [r * 0.5, r * 0.5, r * 0.5], [0, h * 0.82, 0]);
-    b.p('cone', acc, [r * 0.68, h * 0.28, r * 0.68], [-r * 0.08, h * 1.0, 0], { rz: 0.15 }); // hood
-    b.p('tor', tint(acc, 1.2), [r * 0.7, r * 0.7, r * 0.7], [r * 0.7, h * 0.5, r * 0.5], { rz: Math.PI / 2 }); // sling loop
-    b.p('sph', 0x9a9a9a, [r * 0.2, r * 0.2, r * 0.2], [r * 1.2, h * 0.5, r * 0.5]);
-    b.p('box', acc, [r * 0.5, r * 0.4, r * 0.3], [-r * 0.7, h * 0.4, 0]); // satchel
-  },
-  brute(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('box', tint(col, 0.6), [r * 0.7, h * 0.3, r * 0.6], [0, h * 0.15, -r * 0.5]);
-    b.p('box', tint(col, 0.6), [r * 0.7, h * 0.3, r * 0.6], [0, h * 0.15, r * 0.5]);
-    b.p('box', col, [r * 1.5, h * 0.5, r * 2.0], [0, h * 0.55, 0]); // wide torso
-    b.p('box', tint(col, 0.75), [r * 1.62, h * 0.12, r * 2.1], [0, h * 0.33, 0]); // belt
-    b.p('sph', mix(col, 0xd8b090, 0.6), [r * 0.42, r * 0.42, r * 0.42], [r * 0.2, h * 0.92, 0]);
-    b.p('sph', tint(col, 0.8), [r * 0.55, r * 0.5, r * 0.55], [0, h * 0.82, -r * 1.05]); // shoulder pads
-    b.p('sph', tint(col, 0.8), [r * 0.55, r * 0.5, r * 0.55], [0, h * 0.82, r * 1.05]);
-    b.p('cone', acc, [r * 0.14, r * 0.35, r * 0.14], [0, h * 1.02, -r * 1.05]);
-    b.p('cone', acc, [r * 0.14, r * 0.35, r * 0.14], [0, h * 1.02, r * 1.05]);
-    b.p('box', 0x5a4030, [r * 0.14, h * 0.7, r * 0.14], [r * 0.9, h * 0.6, r * 1.15], { rz: 0.3 }); // axe haft
-    b.p('wedge', acc, [r * 0.12, r * 0.9, r * 0.9], [r * 1.18, h * 0.98, r * 1.15], { ry: 0 }); // blade
-  },
-  assassin(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('box', tint(col, 0.6), [r * 0.5, h * 0.34, r * 0.45], [-r * 0.15, h * 0.17, -r * 0.4], { rz: 0.12 });
-    b.p('box', tint(col, 0.6), [r * 0.5, h * 0.34, r * 0.45], [r * 0.25, h * 0.17, r * 0.4], { rz: -0.12 });
-    b.p('prism', col, [r * 0.95, h * 0.5, r * 0.8], [r * 0.15, h * 0.57, 0], { rz: -0.35, ry: Math.PI / 2 }); // leaning torso
-    b.p('sph', col, [r * 0.55, r * 0.5, r * 0.55], [r * 0.45, h * 0.88, 0]);
-    b.p('cone', tint(col, 0.8), [r * 0.55, h * 0.2, r * 0.55], [r * 0.35, h * 1.04, 0], { rz: 0.3 }); // hood tip
-    b.p('box', acc, [r * 0.12, r * 0.12, r * 0.5], [r * 0.82, h * 0.88, 0], { glow: true }); // glowing eye band
-    b.p('box', acc, [r * 1.6, r * 0.14, r * 0.1], [-r * 1.0, h * 0.7, 0], { rz: 0.15 }); // scarf trail
-    b.p('box', 0xdde2ea, [r * 1.1, r * 0.1, r * 0.1], [r * 1.0, h * 0.5, -r * 0.7]); // daggers
-    b.p('box', 0xdde2ea, [r * 1.1, r * 0.1, r * 0.1], [r * 1.0, h * 0.5, r * 0.7]);
-  },
-  mage(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('cone', col, [r * 1.2, h * 0.65, r * 1.2], [0, h * 0.33, 0]);
-    b.p('sph', mix(col, 0xe8c4a0, 0.7), [r * 0.48, r * 0.48, r * 0.48], [0, h * 0.7, 0]);
-    b.p('cone', tint(col, 0.75), [r * 1.0, h * 0.1, r * 1.0], [0, h * 0.78, 0]); // brim
-    b.p('cone', tint(col, 0.9), [r * 0.55, h * 0.4, r * 0.55], [-r * 0.1, h * 1.0, 0], { rz: 0.2 }); // pointy hat
-    b.p('box', 0x6a4a2a, [r * 0.1, h * 1.0, r * 0.1], [r * 0.9, h * 0.5, r * 0.8]); // staff
-    b.p('sph', acc, [r * 0.3, r * 0.3, r * 0.3], [r * 0.9, h * 1.05, r * 0.8], { glow: true });
-    b.p('oct', acc, [r * 0.12, r * 0.4, r * 0.12], [0, h * 0.72, -r * 0.1], { glow: true, ry: 0 });
-  },
-  sapper(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('box', tint(col, 0.7), [r * 0.4, h * 0.3, r * 0.35], [0, h * 0.15, -r * 0.45]);
-    b.p('box', tint(col, 0.7), [r * 0.4, h * 0.3, r * 0.35], [0, h * 0.15, r * 0.45]);
-    b.p('sph', col, [r * 1.15, r * 1.1, r * 1.15], [0, h * 0.55, 0]); // round bomb body
-    b.p('tor', 0x8a6a3a, [r * 1.2, r * 1.2, r * 1.2], [0, h * 0.55, 0], { rz: Math.PI / 2 }); // strap
-    b.p('cyl', 0x2a2a2a, [r * 0.3, r * 0.2, r * 0.3], [0, h * 0.55 + r * 1.1, 0]); // cap
-    b.p('box', 0x8a6a3a, [r * 0.06, r * 0.5, r * 0.06], [0, h * 0.55 + r * 1.4, 0]);
-    b.p('sph', acc, [r * 0.28, r * 0.28, r * 0.28], [0, h * 0.55 + r * 1.75, 0], { glow: true }); // lit fuse
-    b.p('sph', mix(col, 0xe8c4a0, 0.6), [r * 0.35, r * 0.35, r * 0.35], [r * 0.8, h * 0.6, 0]); // little face
-    b.p('sph', acc, [0.05, 0.05, 0.05], [r * 1.1, h * 0.63, -r * 0.14], { glow: true });
-    b.p('sph', acc, [0.05, 0.05, 0.05], [r * 1.1, h * 0.63, r * 0.14], { glow: true });
-  },
-  wraith(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('sph', col, [r * 0.95, r * 0.9, r * 0.95], [0, h * 0.6, 0]);
-    b.p('cone', tint(col, 0.85), [r * 0.9, h * 0.8, r * 0.9], [-r * 0.2, h * 0.1, 0], { rx: Math.PI, rz: 0.4 }); // tapered tail
-    b.p('cone', tint(col, 0.7), [r * 0.45, h * 0.55, r * 0.3], [-r * 1.0, h * 0.1, -r * 0.5], { rx: Math.PI, rz: 0.9 });
-    b.p('cone', tint(col, 0.7), [r * 0.45, h * 0.55, r * 0.3], [-r * 1.0, h * 0.1, r * 0.5], { rx: Math.PI, rz: 0.9 });
-    b.p('sph', 0x203040, [r * 0.18, r * 0.28, r * 0.12], [r * 0.82, h * 0.66, -r * 0.3]); // hollow eyes
-    b.p('sph', 0x203040, [r * 0.18, r * 0.28, r * 0.12], [r * 0.82, h * 0.66, r * 0.3]);
-    b.p('sph', acc, [0.05, 0.05, 0.05], [r * 0.95, h * 0.66, -r * 0.3], { glow: true });
-    b.p('sph', acc, [0.05, 0.05, 0.05], [r * 0.95, h * 0.66, r * 0.3], { glow: true });
-    b.p('oct', acc, [r * 0.18, r * 0.18, r * 0.18], [0, h * 1.2, 0], { glow: true });
-  },
-  captain(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('box', tint(col, 0.6), [r * 0.6, h * 0.3, r * 0.5], [0, h * 0.15, -r * 0.5]);
-    b.p('box', tint(col, 0.6), [r * 0.6, h * 0.3, r * 0.5], [0, h * 0.15, r * 0.5]);
-    b.p('tcone', col, [r * 1.1, h * 0.5, r * 1.1], [0, h * 0.55, 0]);
-    b.p('box', acc, [r * 0.3, h * 0.42, r * 0.1], [r * 0.9, h * 0.58, 0], { glow: false }); // gold chest strap
-    b.p('sph', mix(col, 0xe8c4a0, 0.65), [r * 0.48, r * 0.48, r * 0.48], [0, h * 0.9, 0]);
-    b.p('tcone', 0xb8c0cc, [r * 0.58, h * 0.2, r * 0.58], [0, h * 1.0, 0]); // helm
-    b.p('box', acc, [r * 0.9, r * 0.5, r * 0.08], [-r * 0.1, h * 1.18, 0]); // crest plume
-    b.p('box', acc, [r * 0.15, h * 0.24, r * 0.5], [0, h * 1.12, 0]);
-    b.p('box', tint(col, 0.5), [r * 0.15, h * 0.6, r * 0.8], [-r * 0.65, h * 0.55, 0], { rz: 0.1 }); // cape
-    b.p('box', tint(col, 1.25), [r * 0.12, h * 0.46, r * 0.8], [r * 0.85, h * 0.55, -r * 1.0]); // tower shield
-    b.p('sph', acc, [r * 0.18, r * 0.18, r * 0.18], [r * 0.95, h * 0.58, -r * 1.0], { glow: true });
-    b.p('box', 0xe0e4ea, [r * 1.5, r * 0.12, r * 0.12], [r * 1.3, h * 0.6, r * 0.9]); // sword
-    b.p('box', acc, [r * 0.1, r * 0.4, r * 0.1], [r * 0.55, h * 0.6, r * 0.9]);
-  },
-  warlock(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('prism', col, [r * 1.15, h * 0.7, r * 1.15], [0, h * 0.35, 0], { ry: Math.PI / 6 });
-    b.p('prism', tint(col, 0.65), [r * 1.25, h * 0.1, r * 1.25], [0, h * 0.06, 0], { ry: Math.PI / 6 });
-    b.p('sph', 0x1c1024, [r * 0.55, r * 0.58, r * 0.55], [0, h * 0.8, 0]);
-    b.p('cone', tint(col, 0.8), [r * 0.7, h * 0.32, r * 0.7], [-r * 0.1, h * 1.0, 0], { rz: 0.12 }); // cowl
-    b.p('cone', acc, [r * 0.1, r * 0.4, r * 0.1], [0, h * 1.12, -r * 0.5], { rz: 0.5 }); // horns
-    b.p('cone', acc, [r * 0.1, r * 0.4, r * 0.1], [0, h * 1.12, r * 0.5], { rz: 0.5 });
-    b.p('sph', acc, [0.06, 0.06, 0.06], [r * 0.5, h * 0.82, -r * 0.2], { glow: true });
-    b.p('sph', acc, [0.06, 0.06, 0.06], [r * 0.5, h * 0.82, r * 0.2], { glow: true });
-    b.p('box', 0x3a2a1a, [r * 0.1, h * 1.05, r * 0.1], [r * 0.9, h * 0.52, r * 0.9]); // staff
-    b.p('oct', acc, [r * 0.3, r * 0.4, r * 0.3], [r * 0.9, h * 1.15, r * 0.9], { glow: true });
-    for (let i = 0; i < 3; i++) { const a = i * 2.094; b.p('sph', acc, [r * 0.14, r * 0.14, r * 0.14], [Math.cos(a) * r * 1.1, h * 0.95, Math.sin(a) * r * 1.1], { glow: true }); }
-  },
-  colossus(b, def) {
-    const v = vis(def), h = v.h, r = v.r, col = v.color, acc = v.accent;
-    b.p('box', tint(col, 0.65), [r * 0.7, h * 0.34, r * 0.7], [0, h * 0.17, -r * 0.5]);
-    b.p('box', tint(col, 0.65), [r * 0.7, h * 0.34, r * 0.7], [0, h * 0.17, r * 0.5]);
-    b.p('box', col, [r * 1.3, h * 0.42, r * 1.8], [0, h * 0.54, 0]); // chest
-    b.p('box', tint(col, 0.85), [r * 1.0, h * 0.2, r * 1.1], [0, h * 0.8, 0]);
-    b.p('box', tint(col, 1.1), [r * 0.55, h * 0.18, r * 0.55], [r * 0.15, h * 0.97, 0]); // head
-    b.p('box', acc, [r * 0.06, h * 0.04, r * 0.4], [r * 0.45, h * 0.98, 0], { glow: true }); // eye slit
-    b.p('sph', tint(col, 0.9), [r * 0.55, r * 0.5, r * 0.5], [0, h * 0.8, -r * 1.2]);
-    b.p('sph', tint(col, 0.9), [r * 0.55, r * 0.5, r * 0.5], [0, h * 0.8, r * 1.2]);
-    b.p('box', tint(col, 0.8), [r * 0.45, h * 0.4, r * 0.4], [r * 0.3, h * 0.45, -r * 1.3]); // arms
-    b.p('box', tint(col, 0.8), [r * 0.45, h * 0.4, r * 0.4], [r * 0.3, h * 0.45, r * 1.3]);
-    b.p('sph', tint(col, 1.0), [r * 0.5, r * 0.45, r * 0.5], [r * 0.45, h * 0.2, -r * 1.3]); // fists
-    b.p('sph', tint(col, 1.0), [r * 0.5, r * 0.45, r * 0.5], [r * 0.45, h * 0.2, r * 1.3]);
-    for (let i = 0; i < 4; i++) b.p('box', acc, [r * 0.05, h * 0.12, r * 0.04], [r * 0.66, h * (0.45 + i * 0.1), (i - 1.5) * r * 0.22], { glow: true, rz: 0.3 }); // glowing cracks
-    b.p('cone', 0x3a3640, [r * 0.15, h * 0.16, r * 0.15], [-r * 0.3, h * 1.0, -r * 0.8]); // rock spikes
-    b.p('cone', 0x3a3640, [r * 0.15, h * 0.16, r * 0.15], [-r * 0.3, h * 1.0, r * 0.8]);
-  },
-};
-
-/** Generic fallback from def.vis for unknown enemy ids. */
-function genericEnemy(b, def) {
-  const v = vis(def), h = v.h ?? 0.9, r = v.r ?? 0.3, col = v.color ?? 0x999999, acc = v.accent ?? 0xffffff;
-  if (def.ai === 'flyer' || def.fly) return ENEMY_MODELS.wraith(b, def);
-  if (def.suicide) return ENEMY_MODELS.sapper(b, def);
-  humanoid(b, def, { lean: def.ai === 'dash' ? 0.2 : 0 });
-  if (def.ai === 'ranged') { b.p('box', 0x5a4030, [r * 0.1, h, r * 0.1], [r * 0.8, h * 0.5, r * 0.7]); b.p('sph', acc, [r * 0.25, r * 0.25, r * 0.25], [r * 0.8, h * 1.05, r * 0.7], { glow: true }); }
-  else b.p('box', 0xcfd3da, [r * 1.3, r * 0.14, r * 0.14], [r * 1.1, h * 0.55, r * 0.8]);
-  if ((def.armor || 0) > 0 || (def.shield || 0) > 0) b.p('box', tint(col, 1.3), [r * 0.12, h * 0.45, r * 0.8], [r * 0.7, h * 0.55, -r * 0.9]);
-  if ((def.tier || 1) >= 8) { b.p('cone', acc, [r * 0.12, r * 0.4, r * 0.12], [0, h * 1.15, -r * 0.4]); b.p('cone', acc, [r * 0.12, r * 0.4, r * 0.12], [0, h * 1.15, r * 0.4]); }
-}
-
-/** -> { solid, glow } BufferGeometries for an enemy def (cached by caller). */
-export function buildEnemyGeometry(def) {
-  def = def || FALLBACK_ENEMY;
-  const b = new Builder();
-  (ENEMY_MODELS[def.id] || genericEnemy)(b, def);
-  const [solid, glow, fs, fg] = b.build();
-  return { solid: solid || fs, glow: glow || fg };
-}
-export const enemyTopY = (def) => ((def?.vis?.h ?? 0.9) * (['wraith'].includes(def?.id) ? 1.25 : 1.1));
-export const enemyHover = (def) => (def?.fly || def?.ai === 'flyer' ? 0.85 : 0);
 
 // ------------------------------------------------------------------ king
 /** Neutral (no king chosen) look. */
@@ -339,7 +173,7 @@ export function disposeKing(g) { g.traverse(o => { if (o.isMesh) { o.geometry.di
 
 // ------------------------------------------------------------------ pieces
 export const TIER_COL = [0, 0xb9b9c8, 0x6fd38a, 0x59a8ff, 0xc277ff, 0xffb23d];
-const KIND_BASE = { hero: 0x4a4258, wall: 0x5a5560, trap: 0x3a3438, aura: 0x3a4a60, buff: 0x4a3c5e, turret: 0x4a4a42, item: 0x4d4540 };
+const KIND_BASE = { food: 0x5a4a30, hero: 0x4a4258, wall: 0x5a5560, trap: 0x3a3438, aura: 0x3a4a60, buff: 0x4a3c5e, turret: 0x4a4a42, item: 0x4d4540 };
 
 function heroFigure(b, def) {
   const v = vis(def), col = v.color ?? 0x4a9, acc = v.accent ?? 0xfc3, h = v.h ?? 1.0, r = v.r ?? 0.42;
@@ -479,4 +313,4 @@ function ghostMat(m) { const c = m.clone(); c.transparent = true; c.opacity = 0.
 /** Models taller than vis.h suggests register their real top here. */
 export const PIECE_TOP = {};
 export function pieceTop(def) { return PIECE_TOP[def?.id] ?? ((def?.vis?.h ?? 0.8) + (def?.kind === 'hero' ? 0.5 : 0.35)); }
-export { PIECE_MODELS, ENEMY_MODELS, genericPiece };
+export { PIECE_MODELS, genericPiece };

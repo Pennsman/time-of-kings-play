@@ -9,7 +9,7 @@ export const kings = {
     hp: 120, mana: 10, zap: 18, zapRate: 1.4, startGold: 55,
     start: [{ id: 'warlord_cleaver', q: 1, r: 0, rot: 0 }, { id: 'war_drum', q: 1, r: -1, rot: 5 }],
     favors: ['melee', 'blood'],
-    mods: { kingArmor: 0.12, kingRegen: 0.5, manaRegen: -0.3 },
+    mods: { kingArmor: 0.12, manaRegen: -0.3 },
     branches: [
       { name: '⚔️ Warband', desc: 'A melee army that charges out. Cleaver + Whetstone → Berserker; Squire + Barricade → Shield Sergeant; add Trophy Rack → War Champion.' },
       { name: '👑 Throne', desc: 'The king does the fighting. Squire + Iron Charm → Royal Blade; War Drum + War Banner → War Horn; add Heart Crystal → Iron Throne.' },
@@ -51,12 +51,12 @@ export const kings = {
     hp: 80, mana: 14, zap: 8, zapRate: 1.0, startGold: 30,
     start: [{ id: 'archer', q: 0, r: -1, rot: 4 }, { id: 'plague_censer', q: 1, r: 0, rot: 0 }],
     favors: ['poison', 'shadow'],
-    mods: { manaRegen: 0.5, kingRegen: 0.5 },
+    mods: { manaRegen: 0.5 },
     branches: [
       { name: '☠️ Contagion', desc: 'Poison that spreads. Plague Censer + Venom Vial → Miasma; Rat Swarm + Blowgunner → Rat King; add Venom Vial → Black Death.' },
       { name: '🩸 Hexblood', desc: 'Bleed and curse. Bleeding Altar + Cursed Effigy → Blood Hex; Rat Swarm + Whetstone → Flayer; add Hex Totem → Crimson Plague.' },
     ],
-    throne: 'Steady and patient: regenerates, and favours poison and shadow pieces.',
+    throne: 'Steady and patient. Favours poison and shadow pieces.',
   },
   gambler: {
     id: 'gambler', name: 'The Gambler King', title: 'Fortune\'s Favourite', unlock: 6,
@@ -79,11 +79,11 @@ export const kings = {
     hp: 70, mana: 16, zap: 9, zapRate: 1.0, startGold: 30,
     start: [{ id: 'knight', q: 0, r: -1, rot: 4 }, { id: 'soul_lantern', q: 1, r: 0, rot: 0 }],
     favors: ['shadow', 'blood'],
-    mods: { manaRegen: 1.0, kingRegen: 0.4 },
+    mods: { manaRegen: 1.0 },
     branches: [
       { name: '💀 Legion', desc: 'A wall of undead. Ghoul + Barricade → Crypt Guard; Bone Colossus + Ghoul → Abomination; add Bone Pile → Bone Titan.' },
       { name: '👻 Soulfire', desc: 'Spend souls as magic. Soul Lantern + Fire Oil → Soul Pyre; Grave Caller + Hex Totem → Banshee; add a Lantern → Soul Sovereign.' },
     ],
-    throne: 'Deep mana and slow regeneration. Shadow and blood pieces feed on the fallen.',
+    throne: 'Deep mana. Shadow and blood pieces feed on the fallen.',
   },
 };

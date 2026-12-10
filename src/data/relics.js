@@ -17,7 +17,7 @@ export const relics = Object.fromEntries([
   R('shadow_cloak', 'Shadow Cloak', '🕶️', 2, ['shadow'], 'Shadow pieces +15% damage; kills have a 10% chance to heal the king 2.', {
     tagMods: { shadow: { dmg: 0.15 } }, hooks: { kill(g) { if (g.rand() < 0.1) g.healKing(2); } } }),
   R('briar_crown', 'Briar Crown', '🌿', 2, ['plant', 'wall'], 'Plant and wall pieces +20% hp; thorns +3.', { tagMods: { plant: { hp: 0.2 }, wall: { hp: 0.2 } }, mods: { thorns: 3 } }),
-  R('gear_box', 'Gear Box', '⚙️', 1, ['machine', 'trap'], 'Machine pieces +15% speed; trap pieces +10% damage.', { tagMods: { machine: { rate: 0.15 }, trap: { dmg: 0.1 } } }),
+  R('gear_box', 'Gear Box', '⚙️', 1, ['machine', 'trap'], 'All machines gain +10% speed for each trap touching the Gear Box. All traps gain +10% damage for each machine touching it.'),
   R('cut_gem', 'Flawless Gem', '💎', 2, ['gem'], 'Gem pieces +12% damage; each fusion pays 6 gold.', { tagMods: { gem: { dmg: 0.12 } }, hooks: { fuse(g) { g.addGold(6); } } }),
   R('beast_horn', 'Beast Horn', '📯', 1, ['beast'], 'Beast pieces +15% damage and +15% hp.', { tagMods: { beast: { dmg: 0.15, hp: 0.15 } } }),
   R('blood_chalice', 'Blood Chalice', '🍷', 2, ['blood'], 'Blood pieces +15% damage; 5% lifesteal for the king.', { tagMods: { blood: { dmg: 0.15 } }, mods: { lifesteal: 0.05 } }),

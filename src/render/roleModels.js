@@ -3,7 +3,7 @@
 // casters have tall staffs and hats, beasts walk on four legs, and objects look like the thing they are named after.
 // Models face +x, Y is up. Registered into PIECE_MODELS; import after pieceModels.js so these win.
 import * as THREE from 'three';
-import { PIECE_MODELS, PIECE_TOP, TIER_COL, tint } from './models.js?v=5177113';
+import { PIECE_MODELS, PIECE_TOP, TIER_COL, tint } from './models.js?v=cf06231';
 
 const Y0 = 0.12;
 const STEEL = 0xc6ceda, IRON = 0x6c7482, DARK = 0x2a2830, WOOD = 0x7a5530, WOOD2 = 0x54381f, GOLD = 0xffcc3d,
@@ -513,6 +513,44 @@ M.relic_leyline_spike = relic((b) => { b.p('oct', 0x9a6aff, [0.2, 0.75, 0.2], [0
 M.relic_rot_censer = relic((b) => { b.p('sph', 0x7a5a2a, [0.3, 0.34, 0.3], [0, Y0 + 0.5, 0]); b.p('cone', 0x7a5a2a, [0.2, 0.22, 0.2], [0, Y0 + 0.9, 0]); b.p('tor', DARK, [0.31, 0.5, 0.31], [0, Y0 + 0.52, 0]); smoke(b, 0x7ac83a, Y0 + 1.05, 0.6); });
 M.relic_loaded_dice = relic((b) => { die(b, [0.08, Y0 + 0.38, -0.2], 0.34, DARK, GOLD, { ry: 0.4 }); die(b, [-0.1, Y0 + 0.85, 0.18], 0.3, DARK, GOLD, { rx: 0.5, rz: 0.4, float: true }); });
 M.relic_soul_lantern = relic((b) => { lantern(b, STEEL, SOUL); orbit(b, SOUL, 3, 0.5, Y0 + 1.1, 0.06, 'sph'); });
+
+// ---- food: a little plate holding the thing itself
+const plate = (b) => { b.p('cyl', 0xe8dcc0, [0.46, 0.07, 0.46], [0, Y0 + 0.05, 0]); b.p('tor', 0xb08a4a, [0.46, 0.4, 0.46], [0, Y0 + 0.09, 0]); };
+M.almond = (b) => { plate(b); for (const [x, z, t] of [[0.14, 0.1, 0.3], [-0.12, -0.12, -0.7], [-0.08, 0.17, 1.2]]) { b.p('sph', 0xb87a3a, [0.2, 0.09, 0.12], [x, Y0 + 0.18, z], { ry: t }); b.p('sph', 0xd8a868, [0.1, 0.05, 0.05], [x, Y0 + 0.26, z], { ry: t }); } b.p('sph', 0xc8904a, [0.12, 0.24, 0.17], [0.02, Y0 + 0.42, 0], { rz: -0.3 }); };
+M.banana = (b) => { plate(b); for (const d of [-0.17, 0, 0.17]) { limb(b, 0xffd62a, [-0.28, Y0 + 0.42, d * 0.4], [-0.08, Y0 + 0.18, d], 0.07); limb(b, 0xffe04a, [-0.08, Y0 + 0.18, d], [0.2, Y0 + 0.18, d * 1.2], 0.085); limb(b, 0xffd62a, [0.2, Y0 + 0.18, d * 1.2], [0.38, Y0 + 0.34, d * 1.3], 0.07, 'cone'); } ball(b, WOOD2, 0.08, [-0.29, Y0 + 0.44, 0]); };
+M.jaboticaba = (b) => { plate(b); limb(b, WOOD, [-0.4, Y0 + 0.2, -0.1], [0.4, Y0 + 0.46, 0.1], 0.08); for (const [x, y, z] of [[-0.25, 0.34, 0], [-0.05, 0.24, 0.06], [0.1, 0.47, -0.05], [0.24, 0.3, 0.1], [0.02, 0.42, 0.13], [-0.14, 0.2, -0.16], [0.16, 0.2, -0.14]]) { ball(b, 0x3a0e48, 0.11, [x, Y0 + y, z]); ball(b, 0xb88ac8, 0.025, [x + 0.07, Y0 + y + 0.07, z], G); } b.p('sph', LEAF2, [0.18, 0.04, 0.1], [0.34, Y0 + 0.6, 0.1], { rz: 0.5 }); };
+M.coconut = (b) => { plate(b); ball(b, 0x6a4422, 0.27, [-0.12, Y0 + 0.35, -0.1]); for (const d of [-0.07, 0.07]) ball(b, DARK, 0.035, [0.12, Y0 + 0.4, -0.1 + d]); b.p('sph', 0x7a5230, [0.24, 0.15, 0.24], [0.17, Y0 + 0.2, 0.2]); b.p('cyl', 0xfff8ee, [0.19, 0.04, 0.19], [0.17, Y0 + 0.33, 0.2]); b.p('cyl', 0xd8ecf0, [0.09, 0.05, 0.09], [0.17, Y0 + 0.34, 0.2]); };
+M.avocado = (b) => { plate(b); for (const [x, y, rx, ry] of [[0, 0.34, 0.2, 0.26], [0, 0.62, 0.13, 0.18]]) { b.p('sph', 0x2f5a1e, [0.16, ry, rx + 0.03], [x - 0.04, Y0 + y, 0]); b.p('sph', 0xc8e078, [0.13, ry * 0.88, rx * 0.9], [x + 0.03, Y0 + y, 0]); } ball(b, 0x8a5228, 0.13, [0.14, Y0 + 0.34, 0]); };
+M.coffee = (b) => { plate(b); for (const [x, y, z, t] of [[0.15, 0.18, 0.12, 0.4], [-0.16, 0.18, -0.08, -0.5], [-0.05, 0.18, 0.2, 1.4], [0.1, 0.18, -0.2, 0.9], [0, 0.32, 0, 0.1]]) { b.p('sph', 0x5a2e14, [0.15, 0.09, 0.11], [x, Y0 + y, z], { ry: t }); b.p('box', 0x2a1408, [0.24, 0.02, 0.025], [x, Y0 + y + 0.09, z], { ry: t }); } for (const d of [-0.08, 0.08]) ball(b, 0xd0222a, 0.08, [d, Y0 + 0.58, d], G); b.p('sph', LEAF2, [0.18, 0.04, 0.1], [0, Y0 + 0.66, -0.14], { rz: 0.4 }); };
+
+// ---- sapling and the trees it grows into
+const mound = (b) => b.p('sph', 0x5a3e26, [0.5, 0.14, 0.5], [0, Y0 + 0.06, 0]);
+M.sapling = (b) => { mound(b); post(b, 0, 0, 0.7, 0x7a5a30, 0.045); for (const [y, d] of [[0.42, 1], [0.55, -1]]) { limb(b, 0x7a5a30, [0, Y0 + y, 0], [0, Y0 + y + 0.14, d * 0.2], 0.025); b.p('sph', 0x6ac83a, [0.13, 0.07, 0.17], [0, Y0 + y + 0.17, d * 0.24]); } ball(b, LEAF2, 0.17, [0, Y0 + 0.8, 0]); post(b, 0.24, 0, 0.45, 0xc8a870, 0.025); limb(b, 0xe8dcb0, [0.24, Y0 + 0.38, 0], [0, Y0 + 0.4, 0], 0.015); };
+/** A rounded fruit tree: trunk, canopy, and fruit hung around it. */
+function fruitTree(b, leaf, leaf2, fruit, o = {}) {
+  mound(b); limb(b, 0x7a5232, [0, Y0, 0], [0, Y0 + 0.95, 0], 0.17, 'tcone');
+  for (const d of [-1, 1]) limb(b, 0x7a5232, [0, Y0 + 0.6, 0], [0, Y0 + 1.1, d * 0.36], 0.07);
+  for (const [x, y, z, r, c] of [[0, 1.45, 0, 0.45, leaf], [-0.1, 1.25, 0.38, 0.31, leaf2], [0.05, 1.25, -0.38, 0.31, leaf2], [0.2, 1.68, 0.1, 0.27, leaf2]]) ball(b, c, r, [x, Y0 + y, z]);
+  for (const [x, y, z] of [[0.42, 1.45, 0.1], [0.34, 1.22, -0.34], [0.3, 1.16, 0.4], [0.28, 1.74, -0.12], [-0.3, 1.5, 0.35], [0.2, 1.58, 0.36], [-0.32, 1.4, -0.36]]) fruit(x, Y0 + y, z);
+  if (o.trunk) for (const [x, y, z] of [[0.17, 0.3, 0.04], [0.15, 0.48, -0.07], [0.14, 0.65, 0.07], [0.06, 0.38, 0.15], [0.03, 0.58, -0.14], [0.12, 0.8, -0.03]]) fruit(x, Y0 + y, z);
+}
+M.almond_tree = (b) => { fruitTree(b, 0xf0b8d0, 0xffd8e8, (x, y, z) => b.p('sph', 0xa86a2a, [0.07, 0.12, 0.08], [x, y, z])); };
+M.jaboticaba_tree = (b) => { fruitTree(b, 0x3a7a30, 0x4a9038, (x, y, z) => ball(b, 0x4a1260, 0.085, [x, y, z]), { trunk: true }); };
+M.avocado_tree = (b) => { fruitTree(b, 0x245a22, 0x347028, (x, y, z) => { b.p('sph', 0x9ac84a, [0.09, 0.15, 0.09], [x, y - 0.05, z]); }); };
+M.coffee_tree = (b) => { fruitTree(b, 0x145030, 0x1f6a38, (x, y, z) => { for (const [dx, dy] of [[0, 0], [0.02, -0.09], [-0.01, 0.08]]) ball(b, 0xe0242a, 0.055, [x + dx, y + dy, z], G); }); };
+M.coconut_palm = (b) => {
+  mound(b); const trunk = [[-0.2, 0], [-0.22, 0.45], [-0.14, 0.9], [0.02, 1.35], [0.12, 1.65]];
+  for (let i = 0; i < trunk.length - 1; i++) { limb(b, i % 2 ? 0x9a7248 : 0x8a6238, [trunk[i][0], Y0 + trunk[i][1], 0], [trunk[i + 1][0], Y0 + trunk[i + 1][1], 0], 0.13 - i * 0.015); b.p('tor', 0x6a4a28, [0.14 - i * 0.015, 0.3, 0.14 - i * 0.015], [trunk[i + 1][0], Y0 + trunk[i + 1][1], 0]); }
+  ring(7, (c, s) => { limb(b, LEAF, [0.12, Y0 + 1.7, 0], [0.12 + c * 0.45, Y0 + 1.88, s * 0.45], 0.09); limb(b, LEAF2, [0.12 + c * 0.45, Y0 + 1.88, s * 0.45], [0.12 + c * 0.9, Y0 + 1.5, s * 0.9], 0.12, 'cone'); });
+  for (const [x, z] of [[0.3, 0.12], [0.26, -0.15], [0.02, 0.18]]) ball(b, 0x6a4422, 0.15, [x, Y0 + 1.55, z]);
+};
+M.banana_tree = (b) => {
+  mound(b); limb(b, 0x7a9a3a, [0, Y0, 0], [0, Y0 + 1.25, 0], 0.15, 'tcone');
+  ring(6, (c, s, i) => { limb(b, 0x4a9a2a, [0, Y0 + 1.2, 0], [c * 0.4, Y0 + 1.6 + (i % 2) * 0.18, s * 0.4], 0.04); b.p('sph', i % 2 ? 0x5ab02e : 0x469826, [0.46, 0.05, 0.2], [c * 0.62, Y0 + 1.58 + (i % 2) * 0.18, s * 0.62], { ry: -Math.atan2(s, c), rz: -0.28 }); }, 0.3);
+  limb(b, WOOD, [0, Y0 + 1.25, 0], [0.34, Y0 + 1.1, 0], 0.035);
+  for (let r = 0; r < 3; r++) ring(5, (c, s) => limb(b, 0xffd62a, [0.34 + c * 0.07, Y0 + 1.07 - r * 0.15, s * 0.07], [0.34 + c * 0.2, Y0 + 1.13 - r * 0.15, s * 0.2], 0.045), r);
+  ball(b, 0x7a2a5a, 0.09, [0.34, Y0 + 0.6, 0]);
+};
 
 // ------------------------------------------------------------------ register
 /** Tier 4+ pieces get a glowing ring in their rarity colour. Also records each model's real height for health bars. */
