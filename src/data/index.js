@@ -1,11 +1,11 @@
-import { pieces } from './pieces.js?v=f21b113';
-import { enemies as baseEnemies } from './enemies.js?v=f21b113';
-import { recipes } from './recipes.js?v=f21b113';
-import { buildTimeline } from './waves.js?v=f21b113';
-import { kings } from './kings.js?v=f21b113';
-import { relics } from './relics.js?v=f21b113';
-import { boons } from './boons.js?v=f21b113';
-import { buildRelicPieces } from './relicPieces.js?v=f21b113';
+import { pieces } from './pieces.js?v=4d5cba4';
+import { enemies as baseEnemies } from './enemies.js?v=4d5cba4';
+import { recipes } from './recipes.js?v=4d5cba4';
+import { buildTimeline } from './waves.js?v=4d5cba4';
+import { kings } from './kings.js?v=4d5cba4';
+import { relics } from './relics.js?v=4d5cba4';
+import { boons } from './boons.js?v=4d5cba4';
+import { buildRelicPieces } from './relicPieces.js?v=4d5cba4';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.0, dmg: 0.85, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);

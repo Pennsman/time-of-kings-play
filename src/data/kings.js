@@ -90,7 +90,7 @@ export const kings = {
       { name: '💀 Legion', desc: 'A wall of undead. Ghoul + Barricade → Crypt Guard; Bone Colossus + Ghoul → Abomination; add Bone Pile → Bone Titan.' },
       { name: '👻 Soulfire', desc: 'Spend souls as magic. Soul Lantern + Fire Oil → Soul Pyre; Grave Caller + Hex Totem → Banshee; add a Lantern → Soul Sovereign.' },
     ],
-    power: { type: 'graves', per: 1, name: 'Grave Soil', text: 'Every empty hex around him raises a Tombstone, which summons skeletons or grows stronger when a fight starts.' },
+    power: { type: 'graves', per: 1, name: 'Grave Soil', text: 'Every empty hex around him raises a Tombstone, which summons skeletons or grows stronger when a fight starts. Tombstones cannot be moved, only sold.' },
     throne: 'Deep mana. Shadow and blood pieces feed on the fallen.',
   },
   hungry: {
@@ -105,7 +105,7 @@ export const kings = {
       { name: '🍽️ Feast', desc: 'Cooks keep food coming. Cauldron + Fire Oil → Hellfire Cauldron; Cook + Coin Pot → Banquet Table; add a Cook → The Grand Feast.' },
       { name: '👹 Gluttony', desc: 'Enormous eaters. Glutton + Iron Charm → Iron Belly; Butcher + Whetstone → Master Carver; add a Glutton → The Devourer.' },
     ],
-    power: { type: 'devour', per: 0.1, name: 'The Table', text: 'When a fight starts he eats any food beside him, keeping its power for good. Every other piece beside him has a 10% chance to be eaten, giving him half its health as permanent maximum health.' },
+    power: { type: 'devour', per: 0.1, name: 'The Table', text: 'When a fight starts he eats any food beside him, keeping its power for good. Every other piece beside him (except relics) has a 10% chance to be eaten, giving him half its health as permanent maximum health.' },
     throne: 'Starts small and grows with every bite. Careful what you set next to him.',
   },
 };

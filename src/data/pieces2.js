@@ -1,6 +1,6 @@
 // Time of Kings v2: new bases, fusions and king-only uniques. Merged into the pieces export by pieces.js.
 // Themes: poison, shadow/souls, plant, machine, gem, beast, blood, storm, holy, fire, frost. Hook vocabulary: see docs/V2-CONTRACT.md.
-import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=f21b113';
+import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=4d5cba4';
 
 export const pieces2 = {};
 const add = (d) => { pieces2[d.id] = d; };

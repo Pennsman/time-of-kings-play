@@ -1,9 +1,9 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { FOODS, usableFood } from '../data/food.js?v=f21b113';
-import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=f21b113';
-import { awardRound, researchLevel, researchBoost } from './profile.js?v=f21b113';
-import { makeRng } from './rng.js?v=f21b113';
-import * as H from './hex.js?v=f21b113';
+import { FOODS, usableFood } from '../data/food.js?v=4d5cba4';
+import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=4d5cba4';
+import { awardRound, researchLevel, researchBoost } from './profile.js?v=4d5cba4';
+import { makeRng } from './rng.js?v=4d5cba4';
+import * as H from './hex.js?v=4d5cba4';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -241,9 +241,8 @@ export class Game {
   }
   cellFree(q, r) { return this.owns(q, r) && !(q === 0 && r === 0) && !this.inLayout(q, r); }
   /** Can a piece of type id sit at anchor (q,r) facing rot? (ignoring the piece exceptUid, e.g. itself) */
-  /** overGround: pieces the king's ground grew by itself (coins, tombstones, saplings, snacks) do not block building. */
-  footprintFree(id, q, r, rot, exceptUid, occ = this.occMap(), overGround = false) {
-    for (const c of this.footprint(id, q, r, rot)) { if (!this.owns(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid && !(overGround && o.ground)) return false; }
+  footprintFree(id, q, r, rot, exceptUid, occ = this.occMap()) {
+    for (const c of this.footprint(id, q, r, rot)) { if (!this.owns(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid) return false; }
     return true;
   }
   priceOf(id) { if (this.data.pieces[id]?.relic) return 0; const c = this.data.pieces[id]?.cost ?? 10, cm = this.mod('costMul'); return cm ? Math.max(1, Math.round(c * (1 + cm))) : c; }
@@ -284,12 +283,12 @@ export class Game {
   reroll() { const c = this.rerollCost(); if (this.meta.gold < c || !this.editable()) return false; this.meta.gold -= c; this.meta.rolls++; this.rollShop(); return true; }
   outwardRot(q, r) { const x = H.cellX(q, r), z = H.cellZ(q, r); return ((Math.round(Math.atan2(z, x) / (Math.PI / 3)) % 6) + 6) % 6; }
   /** Best anchor+rotation for a new piece of type id near world point (gx,gz) (default: next to the king). Tries the outward facing first. */
-  autoCell(gx = 0, gz = 0, id = null, overGround = false) {
+  autoCell(gx = 0, gz = 0, id = null) {
     const occ = this.occMap(); let best = null, bd = 1e9;
     for (const c of H.allCells()) { if (!this.owns(c.q, c.r)) continue;
       if (c.q === 0 && c.r === 0) continue; const out = this.outwardRot(c.q, c.r);
       for (const dr of [0, 1, 5, 2, 4, 3]) {
-        const rot = (out + dr) % 6; if (!(id ? this.footprintFree(id, c.q, c.r, rot, null, occ, overGround) : !occ.has(H.key(c.q, c.r)))) continue;
+        const rot = (out + dr) % 6; if (!(id ? this.footprintFree(id, c.q, c.r, rot, null, occ) : !occ.has(H.key(c.q, c.r)))) continue;
         const fp = id ? this.footprint(id, c.q, c.r, rot) : [c]; const cx = fp.reduce((a, f) => a + H.cellX(f.q, f.r), 0) / fp.length, cz = fp.reduce((a, f) => a + H.cellZ(f.q, f.r), 0) / fp.length;
         const d = Math.hypot(cx - gx, cz - gz) + H.hexDist(c.q, c.r) * 0.001 + dr * 0.01; if (d < bd) { bd = d; best = { q: c.q, r: c.r, rot }; } break;
       }
@@ -305,43 +304,32 @@ export class Game {
   }
   /** Where a new piece of type id would land if dropped on anchor (q,r) (tries rotations, outward first), else near world point (gx,gz). null = no room. */
   placementFor(id, q, r, rot, gx, gz) {
-    if (q != null && this.owns(q, r)) { const rr = rot ?? this.outwardRot(q, r); for (const over of [false, true]) for (const dr of rot != null ? [0] : [0, 1, 5, 2, 4, 3]) { const r2 = (rr + dr) % 6; if (this.footprintFree(id, q, r, r2, undefined, undefined, over)) return { q, r, rot: r2 }; } }
-    return this.autoCell(gx, gz, id) || this.autoCell(gx, gz, id, true);
-  }
-  /** Clear ground growths under `cells`: coins are cashed in, tombstones move aside if there is room, the rest are lost. */
-  clearGround(cells, exceptUid) {
-    const hit = new Set(cells.map(c => H.key(c.q, c.r)));
-    const gone = this.meta.layout.filter(l => l.ground && l.uid !== exceptUid && this.cellsOf(l).some(c => hit.has(H.key(c.q, c.r))));
-    for (const l of gone) {
-      if (this.data.pieces[l.id]?.grave) {
-        const occ = this.occMap(), spot = H.allCells().find(c => !hit.has(H.key(c.q, c.r)) && !(c.q === 0 && c.r === 0) && this.owns(c.q, c.r) && !occ.has(H.key(c.q, c.r)));
-        if (spot) { l.q = spot.q; l.r = spot.r; continue; }
-      }
-      if (this.data.pieces[l.id]?.coin) this.meta.gold += this.sellValue(l);
-      this.meta.layout.splice(this.meta.layout.indexOf(l), 1);
-    }
+    if (q != null && this.owns(q, r)) { const rr = rot ?? this.outwardRot(q, r); for (const dr of rot != null ? [0] : [0, 1, 5, 2, 4, 3]) { const r2 = (rr + dr) % 6; if (this.footprintFree(id, q, r, r2)) return { q, r, rot: r2 }; } }
+    return this.autoCell(gx, gz, id);
   }
   /** The six hexes around the king that hold nothing. */
   emptyRing() { const occ = this.occMap(); return H.DIRS.map(([q, r]) => ({ q, r })).filter(c => this.owns(c.q, c.r) && !occ.has(H.key(c.q, c.r))); }
   /** The king's ground power, if it is of `type`. */
   power(type) { const p = this.kings[this.meta.king]?.power; return p && p.type === type ? p : null; }
-  grow(id, c, extra = {}) { const l = { uid: this.meta.uidN++, id, q: c.q, r: c.r, rot: this.outwardRot(c.q, c.r), lvl: 1, inv: 0, ground: true, ...extra }; this.meta.layout.push(l); return l; }
+  grow(id, c, extra = {}) { const l = { uid: this.meta.uidN++, id, q: c.q, r: c.r, rot: this.outwardRot(c.q, c.r), lvl: 1, inv: 0, ground: true, ...extra }; this.meta.layout.push(l); return l; } // ground: it grew by itself
   spawnByKing(id) { const free = this.emptyRing(); if (!free.length || !this.data.pieces[id]) return null; return this.grow(id, free[Math.floor(this.rand() * free.length)]); }
   spawnBeside(p, id) {
     if (!this.data.pieces[id]) return null; const occ = this.occMap(), free = [];
     for (const c of p.cells) for (const [dq, dr] of H.DIRS) { const q = c.q + dq, r = c.r + dr; if (this.owns(q, r) && !(q === 0 && r === 0) && !occ.has(H.key(q, r))) free.push({ q, r }); }
     return free.length ? this.grow(id, free[Math.floor(this.rand() * free.length)]) : null;
   }
+  /** Raise a tombstone on every empty hex around a necromancer. Returns how many rose. */
+  fillGraves() { if (!this.power('graves')) return 0; const free = this.emptyRing(); for (const c of free) this.grow('tombstone', c, { tomb: 0 }); return free.length; }
   /** What the ground does between fights (deterministic per run and round). */
   tendGround() {
     const m = this.meta, rng = makeRng(Game.hash(`ground|${m.seed}|${m.king}|${m.round}`));
     if (this.power('coins')) for (const l of m.layout) if (this.data.pieces[l.id]?.coin && rng() < 0.5) l.worth = Math.min(COIN_MAX, (l.worth || 1) * 2);
-    const sprout = this.power('sprout'), coins = this.power('coins'), graves = this.power('graves');
+    const sprout = this.power('sprout'), coins = this.power('coins');
     for (const c of this.emptyRing()) {
       if (sprout && rng() < sprout.per) this.grow('sapling', c);
       else if (coins && rng() < coins.per) this.grow('fortune_coin', c, { worth: 1 });
-      else if (graves) this.grow('tombstone', c, { tomb: 0 });
     }
+    this.fillGraves();
   }
   /** Buy shop offer i and put it at anchor (q,r) (or the best spot near (gx,gz) if missing/blocked). Returns the layout piece or null (see this.err). */
   buy(i, q, r, rot, gx, gz) {
@@ -352,7 +340,6 @@ export class Game {
     const spot = this.placementFor(id, q, r, rot, gx, gz);
     if (!spot) { this.err = 'No room on the board for that'; return null; }
     this.meta.gold -= c; this.meta.shop[i] = null; if (this.meta.keep) this.meta.keep[i] = false;
-    this.clearGround(this.footprint(id, spot.q, spot.r, spot.rot));
     const l = { uid: this.meta.uidN++, id, q: spot.q, r: spot.r, rot: spot.rot, lvl: 1, inv: c };
     this.meta.layout.push(l); if (this.data.pieces[id].relic) this.rebuildOwners(); this.recompute(); return l;
   }
@@ -361,11 +348,13 @@ export class Game {
     if (!this.editable()) return null;
     const l = this.meta.layout.find(x => x.uid === uid); if (!l || !this.owns(q, r) || (q === 0 && r === 0)) return null;
     const o = this.inLayout(q, r);
+    if (this.fixed(l) || (o && o !== l && this.fixed(o))) { this.err = 'Tombstones cannot be moved. Sell it to free the hex.'; return null; }
     if (o && o !== l && this.cellsOf(o).length === 1 && this.cellsOf(l).length === 1) { o.q = l.q; o.r = l.r; l.q = q; l.r = r; this.recompute(); return l; }
-    if (!this.footprintFree(l.id, q, r, l.rot, l.uid, undefined, true)) { this.err = 'Not enough room there'; return null; }
-    this.clearGround(this.footprint(l.id, q, r, l.rot), l.uid);
+    if (!this.footprintFree(l.id, q, r, l.rot, l.uid)) { this.err = 'Not enough room there'; return null; }
     l.q = q; l.r = r; this.recompute(); return l;
   }
+  /** Tombstones stay where they rose. They can still be sold. */
+  fixed(l) { return !!this.data.pieces[l.id]?.grave; }
   rotate(uid, d = 1) {
     this.err = ''; if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l) return false;
     const nr = (l.rot + d + 6) % 6; if (!this.footprintFree(l.id, l.q, l.r, nr, l.uid)) { this.err = 'No room to turn it'; return false; }
@@ -431,7 +420,7 @@ export class Game {
       this.meta.layout = this.meta.layout.filter(x => !others.includes(x));
       a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); a.inv += others.reduce((t, o) => t + o.inv, 0);
       for (const o of others) for (const k in o.food || {}) a.food = { ...a.food, [k]: (a.food?.[k] || 0) + o.food[k] }; // eaten food carries into the fusion
-      delete a.ground; delete a.worth; // a fusion is a real piece, not something the ground grew
+      delete a.worth;
       res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
     }
     if (res.length) { this.recompute(); for (const r of res) { this.emit({ type: 'combine', x: H.cellX(r.q, r.r), z: H.cellZ(r.q, r.r), id: r.id, uid: r.uid }); this.fire('fuse', r.id); } }
@@ -619,7 +608,7 @@ export class Game {
 
   step() {
     const run = this.run; if (run.over) return;
-    if (run.tick === 0) { this.devour(); this.feed(); this.raiseDead(); }
+    if (run.tick === 0) { this.devour(); this.feed(); if (this.fillGraves()) this.recompute(); this.raiseDead(); } // hexes emptied while building raise a new tombstone
     run.t += DT; run.tick++; const t = run.t;
     if (run.tick === 1) this.fire('fightStart');
     // spawns
@@ -649,7 +638,7 @@ export class Game {
     const m = this.meta, belly = m.belly || (m.belly = { hp: 0, food: {} }), gone = [];
     const share = m.layout.some(l => l.id === 'relic_golden_fork') ? 1 : 0.5;
     for (const p of this.run.pieces) {
-      if (!p.ring1 || p.summon) continue;
+      if (!p.ring1 || p.summon || p.def.relic) continue; // relics are never eaten
       if (p.def.food) { if (p.nbrs.some(n => n.p.def.feedOn)) continue; belly.food[p.def.food] = (belly.food[p.def.food] || 0) + 1; }
       else if (makeRng(Game.hash(`devour|${m.seed}|${m.round}|${p.uid}`))() < power.per) belly.hp += Math.max(1, Math.round(p.maxHp * share));
       else continue;
@@ -657,7 +646,6 @@ export class Game {
     }
     if (!gone.length) return;
     m.layout = m.layout.filter(l => !gone.some(p => p.uid === l.uid));
-    if (gone.some(p => p.def.relic)) { this.rebuildOwners(); this.syncRelics(); } // relics cannot be digested: they go back to the shop row
     this.recompute();
   }
   /** Every tombstone either raises a skeleton or grows a level. */

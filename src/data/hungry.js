@@ -1,6 +1,6 @@
 // The Hungry King's uniques and fusions. Two builds: Feast (cooks make snacks for him and the army) and Gluttony (huge eaters).
 // Merged into the pieces export by pieces.js.
-import { V, def, aura, growBuff, lv } from './pieceKit.js?v=f21b113';
+import { V, def, aura, growBuff, lv } from './pieceKit.js?v=4d5cba4';
 
 export const hungryPieces = {};
 const t = (id, name, icon, tier, kind, desc, vis, rest) => { hungryPieces[id] = def(id, name, icon, tier, kind, desc, vis, rest); };

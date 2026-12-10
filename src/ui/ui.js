@@ -1,11 +1,11 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import { ART } from '../../assets/art/index.js?v=f21b113';
-import * as H from '../sim/hex.js?v=f21b113';
-import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=f21b113';
-import { FOODS, usableFood } from '../data/food.js?v=f21b113';
-import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=f21b113';
-import { showArchive, boostText } from './profileUi.js?v=f21b113';
-import { researchLevel } from '../sim/profile.js?v=f21b113';
+import { ART } from '../../assets/art/index.js?v=4d5cba4';
+import * as H from '../sim/hex.js?v=4d5cba4';
+import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=4d5cba4';
+import { FOODS, usableFood } from '../data/food.js?v=4d5cba4';
+import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=4d5cba4';
+import { showArchive, boostText } from './profileUi.js?v=4d5cba4';
+import { researchLevel } from '../sim/profile.js?v=4d5cba4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -217,7 +217,7 @@ export class UI {
       this.dragEnd();
       if (overSell) { this.sellUid(held.uid); return; }
       const c = overCanvas ? this.scene.cellAt(e.clientX, e.clientY) : null; const l = this.layoutOf(held.uid);
-      if (c && l && !(l.q === c.q && l.r === c.r) && this.canEdit()) { this.game.move(held.uid, c.q, c.r); this.afterEdit(); }
+      if (c && l && !(l.q === c.q && l.r === c.r) && this.canEdit()) { if (!this.game.move(held.uid, c.q, c.r) && this.game.err) this.toast(this.game.err, true); this.afterEdit(); }
       this.refresh(true); return;
     }
     if (!d || !overCanvas) return;
@@ -470,7 +470,8 @@ export class UI {
         const gp = this.pointer && this.overCanvas ? sc.groundPoint?.(this.pointer.x, this.pointer.y) : null;
         let valid = true;
         if (h.src === 'shop') { spot = hv || gp ? g.placementFor(id, hv?.q, hv?.r, undefined, gp?.x, gp?.z) : null; if (spot) rot = spot.rot; }
-        else if (hv) { valid = g.footprintFree(id, hv.q, hv.r, rot, ownUid, undefined, true) || (g.cellsOf(this.layoutOf(ownUid)).length === 1 && !!g.inLayout(hv.q, hv.r) && g.cellsOf(g.inLayout(hv.q, hv.r)).length === 1); spot = { q: hv.q, r: hv.r, rot }; }
+        else if (hv) { const me = this.layoutOf(ownUid), there = g.inLayout(hv.q, hv.r);
+          valid = !g.fixed(me) && !(there && there !== me && g.fixed(there)) && (g.footprintFree(id, hv.q, hv.r, rot, ownUid) || (g.cellsOf(me).length === 1 && !!there && g.cellsOf(there).length === 1)); spot = { q: hv.q, r: hv.r, rot }; }
         sc.setGhost?.(id, spot, rot, valid); sc.setHover?.(spot ? { q: spot.q, r: spot.r } : null);
         this._ghostSpot = spot ? { id, q: spot.q, r: spot.r, rot } : null;
         const fp = spot ? g.footprint(id, spot.q, spot.r, rot) : null;

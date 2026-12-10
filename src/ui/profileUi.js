@@ -1,5 +1,5 @@
 // The Royal Archive: crown meter, chests to open, king levels, and piece research.
-import { CHESTS, CROWN_STEPS, RESEARCH_MAX, KING_MAX_LEVEL, xpToNext, openChest, research, researchCost, researchBoost, researchable, kingProgress } from '../sim/profile.js?v=f21b113';
+import { CHESTS, CROWN_STEPS, RESEARCH_MAX, KING_MAX_LEVEL, xpToNext, openChest, research, researchCost, researchBoost, researchable, kingProgress } from '../sim/profile.js?v=4d5cba4';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const bar = (f) => `<i class="pbar"><i style="width:${Math.round(Math.max(0, Math.min(1, f)) * 100)}%"></i></i>`;

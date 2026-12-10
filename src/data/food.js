@@ -1,6 +1,6 @@
 // Food: consumables that an adjacent hero eats when a fight starts, keeping the buff for good.
 // The sapling (Thorn King) fuses with a food instead and grows into that food's tree.
-import { V, def, base } from './pieceKit.js?v=f21b113';
+import { V, def, base } from './pieceKit.js?v=4d5cba4';
 
 /** stat: what one portion gives. `fits(def)` says whether a piece can use it; a buff that does not fit is kept but dormant and hidden. */
 const melee = (d) => d.attack?.type === 'melee' && (d.stats?.range ?? 9) <= 2.6;

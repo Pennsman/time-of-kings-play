@@ -1,6 +1,6 @@
 // Relics stand on the board. Each owned relic has a body (`relic_<id>`): it takes space (often several hexes) and can lend
 // its neighbours something. The relic's global effect (relics.js) works only while its body is placed.
-import { thorns, V } from './pieceKit.js?v=f21b113';
+import { thorns, V } from './pieceKit.js?v=4d5cba4';
 
 const ONE = [[0, 0]], LINE2 = [[0, 0], [1, 0]], LINE3 = [[0, 0], [1, 0], [2, 0]], TRI = [[0, 0], [1, 0], [0, 1]], ARC = [[0, 0], [0, -1], [-1, -1]];
 const H = ['hero', 'turret'];
