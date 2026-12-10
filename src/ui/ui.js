@@ -1,11 +1,11 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import { ART } from '../../assets/art/index.js?v=51cd872';
-import * as H from '../sim/hex.js?v=51cd872';
-import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=51cd872';
-import { FOODS, usableFood } from '../data/food.js?v=51cd872';
-import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=51cd872';
-import { showArchive, boostText } from './profileUi.js?v=51cd872';
-import { researchLevel } from '../sim/profile.js?v=51cd872';
+import { ART } from '../../assets/art/index.js?v=45ef186';
+import * as H from '../sim/hex.js?v=45ef186';
+import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=45ef186';
+import { FOODS, usableFood } from '../data/food.js?v=45ef186';
+import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=45ef186';
+import { showArchive, boostText } from './profileUi.js?v=45ef186';
+import { researchLevel } from '../sim/profile.js?v=45ef186';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));

@@ -2,7 +2,7 @@
 // that king's cards), clearing rounds 5 / 10 / 15 gives chests, every round won adds a crown to a meter with chest
 // thresholds, and cards of a piece are spent (more each time) to research it: a small boost in every future game.
 // Pure data in, pure data out: no DOM, no storage.
-import { makeRng } from './rng.js?v=51cd872';
+import { makeRng } from './rng.js?v=45ef186';
 
 export const KING_MAX_LEVEL = 15;
 /** XP needed to go from `level` to the next one. */

@@ -46,11 +46,13 @@ vec3 rigMove(vec3 v) {
   return aPivot.xyz + q;
 }
 `;
+/** Teach a shader to pose the rig. */
+export function rigShader(sh) {
+  sh.uniforms.uTime = RIG_TIME;
+  sh.vertexShader = DECL + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = rigMove(transformed);');
+}
 function rigged(mat, key) {
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = RIG_TIME;
-    sh.vertexShader = DECL + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = rigMove(transformed);');
-  };
+  mat.onBeforeCompile = rigShader;
   mat.customProgramCacheKey = () => key;
   return mat;
 }

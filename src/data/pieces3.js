@@ -1,6 +1,6 @@
 // Time of Kings v3: king lineages. Each king gets a fourth unique base and two build branches (two fusions each, then a capstone).
 // `lineage` marks a fusion as belonging to a king (its recipe needs that king's uniques). Merged into the pieces export by pieces.js.
-import { rate, mines, aura, strike, thorns, pulseHeal, V, def, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=51cd872';
+import { rate, mines, aura, strike, thorns, pulseHeal, V, def, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=45ef186';
 
 export const pieces3 = {};
 const t = (id, name, icon, tier, kind, desc, vis, rest) => { pieces3[id] = def(id, name, icon, tier, kind, desc, vis, rest); };

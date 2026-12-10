@@ -6,7 +6,8 @@
 //   fuse        how close a suicide bomber is to its target
 //   death       an enemy id that stops appearing in the frame
 import * as THREE from 'three';
-import { enemyRig, MAT_ENEMY, MAT_ENEMY_GLOW, RIG_TIME } from './enemyModels.js?v=51cd872';
+import { enemyRig, rigShader, MAT_ENEMY, MAT_ENEMY_GLOW, RIG_TIME } from './enemyModels.js?v=45ef186';
+import { smearMaterial } from './timeSmear.js?v=45ef186';
 
 const CAP = 320, CORPSE_CAP = 48, WINDUP = 0.4;
 const SUMMON_MAX = { warlock: 5, necromancer: 6 };
@@ -17,6 +18,7 @@ const SUMMON_COLOR = { warlock: 0x66ff88, necromancer: 0x66ffcc };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (dt, rate) => 1 - Math.exp(-dt * rate);
 const _o = new THREE.Object3D(), _c = new THREE.Color();
+const MAT_ENEMY_SMEAR = smearMaterial(rigShader, 'tok-enemy-smear');
 _o.rotation.order = 'YXZ'; // yaw first, then roll (x) and pitch (z) in the model's own frame
 
 /** Attack curve after a hit lands: snaps from the wound-up pose to full extension, holds, recovers. */
@@ -46,7 +48,12 @@ export class EnemyView {
       m.instanceColor = color(); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.visible = false;
       this.s3.scene.add(m); return m;
     };
-    t = { id: defId, def, gait: rig.gait, top: rig.top, hover: def.fly || def.ai === 'flyer' ? 0.85 : 0, solid: mk(rig.solid, MAT_ENEMY), glow: mk(rig.glow, MAT_ENEMY_GLOW), anim, n: 0 };
+    t = { id: defId, def, gait: rig.gait, top: rig.top, hover: def.fly || def.ai === 'flyer' ? 0.85 : 0, solid: mk(rig.solid, MAT_ENEMY), glow: mk(rig.glow, MAT_ENEMY_GLOW), smear: null, anim, n: 0 };
+    if (t.solid) { // the time-stretch twin rides on the same instances
+      const m = new THREE.InstancedMesh(t.solid.geometry, MAT_ENEMY_SMEAR, CAP);
+      m.instanceMatrix = t.solid.instanceMatrix; m.instanceColor = t.solid.instanceColor; m.frustumCulled = false; m.count = 0; m.visible = false; m.renderOrder = 4;
+      this.s3.scene.add(m); t.smear = m;
+    }
     this.types.set(defId, t); return t;
   }
 
@@ -231,6 +238,7 @@ export class EnemyView {
     blobs.count = nb; blobs.instanceMatrix.needsUpdate = true;
     for (const t of this.types.values()) {
       for (const m of [t.solid, t.glow]) if (m) { m.count = t.n; m.visible = t.n > 0; if (t.n) { upload(m.instanceMatrix, t.n * 16); upload(m.instanceColor, t.n * 3); } }
+      if (t.smear) { t.smear.count = t.n; t.smear.visible = t.n > 0; }
       if (t.n) upload(t.anim, t.n * 4);
     }
   }

@@ -1,9 +1,9 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { FOODS, usableFood } from '../data/food.js?v=51cd872';
-import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=51cd872';
-import { awardRound, researchLevel, researchBoost } from './profile.js?v=51cd872';
-import { makeRng } from './rng.js?v=51cd872';
-import * as H from './hex.js?v=51cd872';
+import { FOODS, usableFood } from '../data/food.js?v=45ef186';
+import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=45ef186';
+import { awardRound, researchLevel, researchBoost } from './profile.js?v=45ef186';
+import { makeRng } from './rng.js?v=45ef186';
+import * as H from './hex.js?v=45ef186';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;

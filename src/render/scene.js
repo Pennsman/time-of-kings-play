@@ -1,12 +1,13 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=51cd872';
-import { FX } from './fx.js?v=51cd872';
-import { makeGroundPatches } from './groundPatches.js?v=51cd872';
-import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=51cd872';
-import { installCombined } from './pieceModels.js?v=51cd872';
-import './roleModels.js?v=51cd872';
-import { EnemyView, animateHero } from './enemyAnim.js?v=51cd872';
+import * as H from '../sim/hex.js?v=45ef186';
+import { FX } from './fx.js?v=45ef186';
+import { makeGroundPatches } from './groundPatches.js?v=45ef186';
+import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=45ef186';
+import { installCombined } from './pieceModels.js?v=45ef186';
+import './roleModels.js?v=45ef186';
+import { EnemyView, animateHero } from './enemyAnim.js?v=45ef186';
+import { addSmear, setSmear } from './timeSmear.js?v=45ef186';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -439,6 +440,7 @@ export class Scene3D {
           if (i < nModels) { const m = i === 0 ? m0 : m0.clone(true); m.userData = { float: m.getObjectByName('float') }; if (bs > 1) m.scale.setScalar(bs); models.push(m); g.add(m); }
           const proxy = new THREE.Mesh(geoP, matP); proxy.userData.uid = l.uid; proxies.push(proxy); g.add(proxy); this.proxies.push(proxy);
         }
+        if (def.kind === 'hero') for (const m of models) addSmear(m); // after cloning, so no copy gets two
         g.userData = { uid: l.uid, id: l.id, lvl: l.lvl, models, proxies, slab: null, num: NaN, info, bs, born: this.firstSync ? -9 : this.time, hp: vp ? vp.hp : 0, pulse: 0, def, yaw0: info.cells.length > 1 && def.kind === 'wall' ? Math.PI / 2 : 0 };
         if (old) { g.userData.born = this.time; g.position.copy(old.position); for (const m of models) m.rotation.y = old.userData.models[0].rotation.y; this._dropGroup(old); }
         else { for (const m of models) m.rotation.y = -H.dirAngle(l.rot) + g.userData.yaw0; g.position.set(info.cx, 0, info.cz); }
@@ -509,7 +511,7 @@ export class Scene3D {
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(PROJ_CAP * 3), 3); mesh.frustumCulled = false; mesh.count = 0; this.scene.add(mesh);
     m = { mesh, aim, n: 0, side, kind }; this.projMeshes.set(key, m); return m;
   }
-  _syncProjs(view, dt) {
+  _syncProjs(view, dt, stretch = 0) {
     for (const m of this.projMeshes.values()) m.n = 0;
     const prev = this.prevProjs, list = view.projs, many = prev.length * list.length > 6000;
     const heads = [];
@@ -518,7 +520,9 @@ export class Scene3D {
       let hx = 1, hz = 0;
       if (m.aim && !many) { let bd = 1.5; for (const q of prev) { if (q.kind !== p.kind || q.side !== p.side) continue; const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd && d > 1e-4) { bd = d; hx = p.x - q.x; hz = p.z - q.z; } } }
       const lob = p.kind === 'lob', y = lob ? 1.3 + (p.side === 'e' ? 0.4 : 0.2) : 0.75;
-      _o.position.set(p.x, y, p.z); _o.rotation.set(0, -Math.atan2(hz, hx), 0); const pulse = p.kind === 'orb' || lob ? 1 + Math.sin(this.time * 14 + i) * 0.12 : 1; _o.scale.setScalar(pulse); _o.updateMatrix();
+      _o.position.set(p.x, y, p.z); _o.rotation.set(0, -Math.atan2(hz, hx), 0); const pulse = p.kind === 'orb' || lob ? 1 + Math.sin(this.time * 14 + i) * 0.12 : 1; _o.scale.setScalar(pulse);
+      if (m.aim && stretch > 0.01) { const len = 1 + 5 * stretch, d = Math.hypot(hx, hz) || 1, tail = 0.26 * (len - 1); _o.scale.x *= len; _o.position.x -= (hx / d) * tail; _o.position.z -= (hz / d) * tail; } // arrows draw out as time slows
+      _o.updateMatrix();
       const k = m.n++; m.mesh.setMatrixAt(k, _o.matrix); _c.set(p.color ?? 0xffffff); _c.lerp(_c2.set(0xffffff), p.side === 'p' ? 0.35 : 0.1); m.mesh.setColorAt(k, _c);
       if ((lob || p.kind === 'orb') && Math.random() < dt * 40) this.fx.spark(p.x, y - 0.1, p.z, p.color ?? 0xffffff, { n: 1, speed: 0.4, up: 0.2, size: 0.09, life: 0.3, grav: 1, grow: 0 });
       else if (p.side === 'p' && Math.random() < dt * 12) this.fx.spark(p.x, y, p.z, p.color ?? 0xffffff, { n: 1, speed: 0.2, up: 0, size: 0.05, life: 0.18, grav: 0, grow: 0 });
@@ -623,10 +627,11 @@ export class Scene3D {
     const dt = clamp(realDt || 1 / 60, 0.001, 0.1); this.time += dt;
     if (this.canvas.clientWidth !== this.cw || this.canvas.clientHeight !== this.ch) this.resize();
     const events = this.game.drainEvents(); if (!opts.rewinding) this._events(events);
-    const rk = opts.rewind || 0;
+    const rk = opts.rewind || 0, stretch = opts.stretch || 0;
+    setSmear(stretch);
     this._look(rk, dt); this._updateCamera(dt);
     this.bars.length = 0;
-    this._syncPieces(view, rk, dt); this.enemyView.sync(view, dt, !!(opts.rewinding || rk >= 1), opts.rewinding ? null : events); this._syncProjs(view, dt); this._syncKing(view, dt);
+    this._syncPieces(view, rk, dt); this.enemyView.sync(view, dt, !!(opts.rewinding || rk >= 1), opts.rewinding ? null : events); this._syncProjs(view, dt, stretch); this._syncKing(view, dt);
     this._syncTiles(); this._syncOverlays(dt); if (this.menu) this.bars.length = 0; this._syncBars(); this.tethers.update(dt, this.time); this.fx.update(dt);
     this.sky.position.copy(this.cam.position);
     this.renderer.render(this.scene, this.cam);

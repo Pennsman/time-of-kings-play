@@ -1,9 +1,9 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=51cd872';
-import { loadProfile, CHESTS } from './sim/profile.js?v=51cd872';
-import { data } from './data/index.js?v=51cd872';
-import { Scene3D } from './render/scene.js?v=51cd872';
-import { UI } from './ui/ui.js?v=51cd872';
+import { Game, DT } from './sim/sim.js?v=45ef186';
+import { loadProfile, CHESTS } from './sim/profile.js?v=45ef186';
+import { data } from './data/index.js?v=45ef186';
+import { Scene3D } from './render/scene.js?v=45ef186';
+import { UI } from './ui/ui.js?v=45ef186';
 
 const SAVE_KEY = 'timeofkings.v3';
 const PROFILE_KEY = 'timeofkings.meta.v1'; // kings' levels, cards, chests: survives new games
@@ -11,7 +11,7 @@ const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.c
 const needKing = () => hasKings() && !game.meta.king;
 const FAST = 3; // speed while the fast-forward button is held
 const WIND_TIME = 2, UNWIND_TIME = 0.5; // hold Start this long to set time going; let go early and it runs back
-const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.5; // tap -> halt, hang, then the rewind swings back
+const SLOW_TIME = 1.5, HANG_TIME = 0.5, REWIND_TIME = 1.5; // tap -> time grinds to a halt, hangs, then eases into reverse
 
 const canvas = document.getElementById('view');
 let stored = null;
@@ -42,8 +42,9 @@ const scene = new Scene3D(canvas, game);
 // ---- state ----
 let phase = 'plan';       // plan | winding | unwinding | run | paused | slowing | hang | rewinding
 let speed = 1, acc = 0, last = performance.now();
-let slowT = 0, slowDur = SLOW_TIME, fell = false, chargedShown = false;
-let rewT = 0, rewDur = 2.2, rewFrames = [], saveT = 0, hangT = 0;
+let slowT = 0, fell = false, chargedShown = false;
+let rewT = 0, rewFrames = [], saveT = 0, hangT = 0;
+let before = null, held = null; // the frame before the last sim step, and the picture time stopped on
 let windT = 0, windSnap = null, windFrames = [], windToasts = [], unwindT = 0, unwindFrom = 0;
 
 // while Start is held the fight is not committed yet, so the save keeps the board as it was
@@ -103,19 +104,19 @@ function abortWind() {
 }
 
 function startSlow(didFall) {
-  fell = didFall; phase = 'slowing'; slowT = 0; slowDur = didFall ? FELL_TIME : SLOW_TIME;
+  fell = didFall; phase = 'slowing'; slowT = 0; before = null; held = null;
   document.body.classList.add('slowing');
   if (didFall) ui.banner('THE KING FELL', 'bad', 2200, 'Everything unravels…');
   else ui.banner('⏳ Time bends…', '', 1400);
 }
 
 function startHang() {
-  const fr = game.run.frames.slice(), cur = game.frame();
-  if (!fr.length || fr[fr.length - 1].t < cur.t) fr.push(cur);
+  const cur = held || game.frame(), fr = game.run.frames.filter((f) => f.t < cur.t);
+  fr.push(cur); held = cur;
   rewFrames = fr; hangT = 0; phase = 'hang';
 }
 function startRewind() {
-  rewT = 0; rewDur = Math.min(3.4, 1.7 + rewFrames.length / 400);
+  rewT = 0;
   phase = 'rewinding';
   document.body.classList.remove('slowing'); document.body.classList.add('rewinding');
 }
@@ -155,28 +156,39 @@ function stepSim(scale, dt) {
   while (acc >= DT && n++ < 14) {
     acc -= DT;
     if (game.run.over) { acc = 0; break; }
+    if (scale < 1) before = game.frame();
     game.step();
     if (!chargedShown && game.charged() && !game.run.over) { chargedShown = true; ui.banner('HOURGLASS CHARGED', 'good', 2400, 'Press ⏳ to travel on, or fight for more gold'); }
   }
   if (n >= 14) acc = 0;
 }
 
+/** While time crawls, sim steps are far apart, so draw enemies part-way between the last two to keep motion smooth. */
+function between() {
+  const cur = game.frame();
+  if (!before) return cur;
+  const f = Math.max(0, Math.min(1, acc / DT)), was = new Map(before.enemies.map((e) => [e.id, e]));
+  return { ...cur, t: before.t + (cur.t - before.t) * f, enemies: cur.enemies.map((e) => { const o = was.get(e.id); return o ? { ...e, x: o.x + (e.x - o.x) * f, z: o.z + (e.z - o.z) * f } : e; }) };
+}
+
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   let view, opts = { rewind: 0, rewinding: false };
+  // stretch: how far units smear out behind themselves. 1 = time stopped, 0 = full speed
   switch (phase) {
     case 'winding': {
       windT += dt; const x = Math.min(1, windT / WIND_TIME);
       stepSim(x * x, dt); // time eases from a standstill up to full speed
-      view = game.frame(); windFrames.push(view);
+      view = x < 1 ? between() : game.frame(); windFrames.push(view);
+      opts.stretch = 1 - x;
       if (x >= 1) lockIn();
       break;
     }
     case 'unwinding': {
       unwindT += dt; const p = Math.min(1, unwindT / (UNWIND_TIME * Math.max(0.4, unwindFrom)));
       view = frameAt(windFrames, easeCubic(p));
-      opts = { rewind: 0.6 * Math.sin(Math.PI * p), rewinding: true };
-      if (p >= 1) { abortWind(); view = game.frame(); opts = { rewind: 0, rewinding: false }; }
+      opts = { rewind: 0.6 * Math.sin(Math.PI * p), rewinding: true, stretch: 1 - unwindFrom * (1 - p) };
+      if (p >= 1) { abortWind(); view = game.frame(); opts = { rewind: 0, rewinding: false, stretch: 1 }; }
       break;
     }
     case 'run':
@@ -185,25 +197,27 @@ function frame(now) {
       view = game.frame();
       break;
     case 'slowing': {
-      slowT += dt; const x = Math.min(1, slowT / slowDur), k = Math.pow(1 - x, 2.4); // time curves smoothly to a halt
+      slowT += dt; const x = Math.min(1, slowT / SLOW_TIME), k = Math.pow(1 - x, 2.4); // drops fast, then eases into the stop
       if (!game.run.over) { stepSim(k, dt); if (game.run.over && !fell) { fell = true; ui.banner('THE KING FELL', 'bad', 2200); } }
-      view = game.frame(); opts.rewind = 0.3 * x;
-      if (slowT >= slowDur) startHang();
+      view = held = game.run.over ? game.frame() : between(); opts.rewind = 0.3 * x; opts.stretch = 1 - k;
+      if (x >= 1) startHang();
       break;
     }
     case 'hang': { // time held perfectly still, then the rewind eases in from a standstill
       hangT += dt;
-      view = game.frame(); opts.rewind = 0.3;
+      view = held; opts.rewind = 0.3; opts.stretch = 1;
       if (hangT >= HANG_TIME) startRewind();
       break;
     }
     case 'rewinding': {
-      rewT += dt; const p = Math.min(1, rewT / rewDur);
+      rewT += dt; const p = Math.min(1, rewT / REWIND_TIME);
       view = frameAt(rewFrames, easeCubic(p));
-      opts = { rewind: 0.4 + 0.5 * Math.sin(Math.PI * Math.min(1, p)) + 0.1 * p, rewinding: true };
-      if (p >= 1) { finishRewind(); view = game.frame(); opts = { rewind: 0, rewinding: false }; }
+      const pace = 4 * Math.pow(Math.min(p, 1 - p), 2); // 0 at either end, 1 flat out
+      opts = { rewind: 0.3 + 0.6 * Math.sin(Math.PI * p), rewinding: true, stretch: 1 - pace };
+      if (p >= 1) { finishRewind(); view = game.frame(); opts = { rewind: 0, rewinding: false, stretch: 1 }; }
       break;
     }
+    case 'plan': view = game.frame(); opts.stretch = 1; break; // time stands still, stretched out behind everyone
     default: view = game.frame();
   }
   if (needKing() && phase !== 'plan') phase = 'plan';
