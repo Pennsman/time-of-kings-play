@@ -1,4 +1,5 @@
-// Time of Kings v2: the six kings. Pure data, no special powers: a king is stats (hp, damage, mana, gold), starting pieces, favoured tags (they weight the shop and relic/boon offers) and unique shop pieces (kingOnly in pieces).
+// Time of Kings: the seven kings. Pure data: a king is stats (hp, damage, mana, gold), starting pieces, favoured tags (they weight the shop and relic/boon offers),
+// unique shop pieces (kingOnly in pieces) and a ground power tied to the six hexes around the throne (sim.js reads power.type).
 // Hook signature: (g, o, ...args); o = { id, def, lvl, mem }. Helpers used: g.healKing g.addGold g.addMana g.applyStatus g.damageEnemy g.enemiesNear g.nearestEnemy g.rand g.souls g.run
 
 export const kings = {
@@ -14,6 +15,7 @@ export const kings = {
       { name: '⚔️ Warband', desc: 'A melee army that charges out. Cleaver + Whetstone → Berserker; Squire + Barricade → Shield Sergeant; add Trophy Rack → War Champion.' },
       { name: '👑 Throne', desc: 'The king does the fighting. Squire + Iron Charm → Royal Blade; War Drum + War Banner → War Horn; add Heart Crystal → Iron Throne.' },
     ],
+    power: { type: 'heal', per: 0.1, name: 'Open Ground', text: 'When time rewinds he recovers 10% of his missing health for each empty hex around him.' },
     throne: 'Hardy and hard-hitting, but short on mana. Brawls with melee heroes and blood.',
   },
   thorn: {
@@ -28,6 +30,7 @@ export const kings = {
       { name: '🌳 Overgrowth', desc: 'So many plants they must hack through. Seedling + Thorn Bulwark → Thicket; Seedling + Healing Herb → Seed Mother; add a Seedling → Endless Forest.' },
       { name: '🌹 Retribution', desc: 'Hurting you hurts. Vengeance Idol + Thorn Bush → Iron Rose; Martyr Shrine + Briar Patch → Thorn Martyr; add Iron Charm → Crown of Thorns.' },
     ],
+    power: { type: 'sprout', per: 0.2, name: 'Living Soil', text: 'After each won fight, every empty hex around him has a 20% chance to grow a sapling.' },
     throne: 'The toughest king with the gentlest strike. Holds the line with walls and plants.',
   },
   storm: {
@@ -42,6 +45,7 @@ export const kings = {
       { name: '⛈️ Tempest', desc: 'Lightning everywhere. Thunder Herald + Lightning Rod → Stormbinder; Spark Acolyte + Ward Orb → Ball Lightning; add an Acolyte → Tempest Avatar.' },
       { name: '🔋 Dynamo', desc: 'An endless mana engine. Storm Beacon + Mana Crystal → Mana Dynamo; Capacitor + Conduit → Overcharger; add Sapphire → Storm Heart.' },
     ],
+    power: { type: 'mana', per: 0.1, name: 'Charged Stone', text: '+0.1 mana per second for each empty hex around him.' },
     throne: 'Fragile, quick and brimming with mana. Casters and storm pieces thrive.',
   },
   plague: {
@@ -56,6 +60,7 @@ export const kings = {
       { name: '☠️ Contagion', desc: 'Poison that spreads. Plague Censer + Venom Vial → Miasma; Rat Swarm + Blowgunner → Rat King; add Venom Vial → Black Death.' },
       { name: '🩸 Hexblood', desc: 'Bleed and curse. Bleeding Altar + Cursed Effigy → Blood Hex; Rat Swarm + Whetstone → Flayer; add Hex Totem → Crimson Plague.' },
     ],
+    power: { type: 'poison', per: 0.15, name: 'Festering Ground', text: 'Poison deals 15% more damage for each empty hex around him.' },
     throne: 'Steady and patient. Favours poison and shadow pieces.',
   },
   gambler: {
@@ -70,6 +75,7 @@ export const kings = {
       { name: '🏦 The House', desc: 'Hoard gold and let it fight. Loaded Dice + Coin Pot → Golden Dice; Lucky Pot + Gear Cog → Slot Machine; add Coin Pot → The House.' },
       { name: '♠️ High Roller', desc: 'Enormous critical hits. Wager Gun + Focus Lens → Ace Gunner; Card Shark + Loaded Dice → Double Down; add a Card Shark → Royal Flush.' },
     ],
+    power: { type: 'coins', per: 0.5, name: 'The Felt', text: 'After each won fight, every empty hex around him has a 50% chance to turn up a Fortune Coin worth 1. Each coin then has a 50% chance to double after every fight.' },
     throne: 'Starts rich and earns more per kill. Gems and machines are his trade.',
   },
   necro: {
@@ -84,6 +90,22 @@ export const kings = {
       { name: '💀 Legion', desc: 'A wall of undead. Ghoul + Barricade → Crypt Guard; Bone Colossus + Ghoul → Abomination; add Bone Pile → Bone Titan.' },
       { name: '👻 Soulfire', desc: 'Spend souls as magic. Soul Lantern + Fire Oil → Soul Pyre; Grave Caller + Hex Totem → Banshee; add a Lantern → Soul Sovereign.' },
     ],
+    power: { type: 'graves', per: 1, name: 'Grave Soil', text: 'Every empty hex around him raises a Tombstone, which summons skeletons or grows stronger when a fight starts.' },
     throne: 'Deep mana. Shadow and blood pieces feed on the fallen.',
+  },
+  hungry: {
+    id: 'hungry', name: 'The Hungry King', title: 'Bottomless Majesty', unlock: 0,
+    desc: 'A king who eats whatever is set beside him, and grows on it.',
+    color: 0xc8602a, accent: 0xffe0a8, crown: 'fork',
+    hp: 105, mana: 12, zap: 13, zapRate: 1.1, startGold: 55,
+    start: [{ id: 'butcher', q: 1, r: 0, rot: 0 }, { id: 'royal_cook', q: 0, r: 1, rot: 1 }],
+    favors: ['beast', 'blood'],
+    mods: {},
+    branches: [
+      { name: '🍽️ Feast', desc: 'Cooks keep food coming. Cauldron + Fire Oil → Hellfire Cauldron; Cook + Coin Pot → Banquet Table; add a Cook → The Grand Feast.' },
+      { name: '👹 Gluttony', desc: 'Enormous eaters. Glutton + Iron Charm → Iron Belly; Butcher + Whetstone → Master Carver; add a Glutton → The Devourer.' },
+    ],
+    power: { type: 'devour', per: 0.1, name: 'The Table', text: 'When a fight starts he eats any food beside him, keeping its power for good. Every other piece beside him has a 10% chance to be eaten, giving him half its health as permanent maximum health.' },
+    throne: 'Starts small and grows with every bite. Careful what you set next to him.',
   },
 };

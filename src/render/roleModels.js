@@ -3,7 +3,7 @@
 // casters have tall staffs and hats, beasts walk on four legs, and objects look like the thing they are named after.
 // Models face +x, Y is up. Registered into PIECE_MODELS; import after pieceModels.js so these win.
 import * as THREE from 'three';
-import { PIECE_MODELS, PIECE_TOP, TIER_COL, tint } from './models.js?v=cf06231';
+import { PIECE_MODELS, PIECE_TOP, TIER_COL, tint } from './models.js?v=f21b113';
 
 const Y0 = 0.12;
 const STEEL = 0xc6ceda, IRON = 0x6c7482, DARK = 0x2a2830, WOOD = 0x7a5530, WOOD2 = 0x54381f, GOLD = 0xffcc3d,
@@ -551,6 +551,36 @@ M.banana_tree = (b) => {
   for (let r = 0; r < 3; r++) ring(5, (c, s) => limb(b, 0xffd62a, [0.34 + c * 0.07, Y0 + 1.07 - r * 0.15, s * 0.07], [0.34 + c * 0.2, Y0 + 1.13 - r * 0.15, s * 0.2], 0.045), r);
   ball(b, 0x7a2a5a, 0.09, [0.34, Y0 + 0.6, 0]);
 };
+
+// ---- the Hungry King's kitchen
+const chefHat = (b, y) => { b.p('cyl', 0xfaf6ee, [0.14, 0.2, 0.14], [0, y + 0.24, 0]); ball(b, 0xfaf6ee, 0.19, [0, y + 0.4, 0]); };
+const drumstick = (b, at, s = 1) => { const [x, y, z] = at; limb(b, BONE, [x, y - 0.12 * s, z], [x + 0.1 * s, y + 0.08 * s, z], 0.035 * s); b.p('sph', 0xa8581e, [0.14 * s, 0.2 * s, 0.14 * s], [x + 0.16 * s, y + 0.22 * s, z], { rz: -0.5 }); ball(b, BONE, 0.05 * s, [x - 0.02, y - 0.15 * s, z]); };
+function cauldron(b, s, soup, fire) {
+  ring(3, (c, n) => limb(b, DARK, [c * 0.3 * s, Y0, n * 0.3 * s], [c * 0.2 * s, Y0 + 0.25 * s, n * 0.2 * s], 0.05 * s));
+  b.p('sph', 0x34323c, [0.42 * s, 0.34 * s, 0.42 * s], [0, Y0 + 0.45 * s, 0]); b.p('tor', IRON, [0.36 * s, 0.9, 0.36 * s], [0, Y0 + 0.7 * s, 0]); b.p('cyl', soup, [0.33 * s, 0.04, 0.33 * s], [0, Y0 + 0.72 * s, 0], G);
+  for (const [x, z, r] of [[0.12, 0.1, 0.09], [-0.14, -0.06, 0.07], [0.02, -0.16, 0.05]]) ball(b, soup, r * s, [x * s, Y0 + 0.8 * s, z * s], GF);
+  for (const d of [-1, 0, 1]) flame(b, [0.28 * s, Y0, d * 0.16 * s], 0.8 * s, fire);
+}
+M.butcher = (b) => { const k = person(b, { col: 0x9a4a44, acc: 0xf0e8e0, w: 1.25, head: 'bare', bare: true }); box(b, 0xf0e8e0, [0.05, 0.46, 0.34], [0.2, Y0 + 0.42, 0]); box(b, BLOOD, [0.02, 0.12, 0.14], [0.235, Y0 + 0.36, 0.05]); cleaver(b, k.R, 0.8); };
+M.carver = (b) => { const k = person(b, { col: 0x7a2420, acc: STEEL, w: 1.3, h: 1.2, armor: 1, head: 'bare', bare: true }); chefHat(b, k.head); cleaver(b, k.R, 1.0); cleaver(b, [k.L[0], k.L[1], k.L[2] - 0.05], 0.9); };
+M.royal_cook = (b) => { const k = person(b, { col: 0xf4f0e6, acc: 0xe86a3a, w: 1.1, head: 'bare', robe: true }); chefHat(b, k.head); const [x, y, z] = k.R; limb(b, WOOD2, [x, y, z], [x + 0.18, y + 0.12, z], 0.035); b.p('cyl', IRON, [0.22, 0.06, 0.22], [x + 0.35, y + 0.2, z]); drumstick(b, [x + 0.26, y + 0.5, z], 0.8); };
+M.glutton = (b) => { const k = person(b, { col: 0xb87a52, acc: 0x8a3a2a, w: 1.5, h: 0.95, head: 'bare', bare: true }); b.p('sph', 0xe0a878, [0.34, 0.34, 0.4], [0.1, Y0 + 0.5, 0]); b.p('tor', 0x6a2a1a, [0.38, 0.5, 0.42], [0.06, Y0 + 0.32, 0]); drumstick(b, k.R, 1.7); };
+M.iron_belly = (b) => { const k = person(b, { col: 0x70707c, acc: GOLD, w: 1.75, h: 1.05, armor: 2, head: 'greathelm' }); b.p('sph', STEEL, [0.38, 0.4, 0.5], [0.14, Y0 + 0.52, 0]); b.p('tor', GOLD, [0.26, 0.3, 0.26], [0.48, Y0 + 0.52, 0], { rz: Math.PI / 2 }); ring(8, (c, s) => ball(b, GOLD, 0.035, [0.44, Y0 + 0.52 + c * 0.32, s * 0.36])); };
+M.devourer = (b) => { const k = person(b, { col: 0x8a2a34, acc: 0xffb05a, w: 1.85, h: 1.35, head: 'horned', bare: true, skin: 0xb0404a }); b.p('sph', 0x9a3440, [0.42, 0.45, 0.55], [0.1, Y0 + 0.65, 0]); b.p('sph', DARK, [0.14, 0.2, 0.36], [0.46, Y0 + 0.62, 0]); for (let i = -2; i <= 2; i++) { b.p('cone', BONE, [0.045, 0.15, 0.045], [0.57, Y0 + 0.77 - Math.abs(i) * 0.02, i * 0.12], { rx: Math.PI }); b.p('cone', BONE, [0.045, 0.13, 0.045], [0.57, Y0 + 0.47 + Math.abs(i) * 0.02, i * 0.12]); } drumstick(b, k.R, 1.8); };
+M.stew_pot = (b) => { cauldron(b, 1, 0xe8903a, FIRE); limb(b, WOOD, [0, Y0 + 0.6, 0.05], [-0.2, Y0 + 1.15, 0.35], 0.04); };
+M.hellfire_cauldron = (b) => { cauldron(b, 1.3, 0xff4a1a, 0xff3a10); ring(5, (c, s) => flame(b, [c * 0.5, Y0 + 0.05, s * 0.5], 1.1)); flame(b, [0, Y0 + 0.95, 0], 1.5); };
+const table = (b, w, d, cloth) => { for (const x of [-w / 2 + 0.08, w / 2 - 0.08]) for (const z of [-d / 2 + 0.08, d / 2 - 0.08]) post(b, x, z, 0.36, WOOD2, 0.05); box(b, WOOD, [w, 0.08, d], [0, Y0 + 0.4, 0]); box(b, cloth, [w * 0.7, 0.02, d + 0.04], [0, Y0 + 0.45, 0]); };
+M.banquet_table = (b) => { table(b, 1.5, 0.7, 0xc8402e); drumstick(b, [-0.5, Y0 + 0.6, 0.1]); b.p('sph', 0xc8883a, [0.24, 0.13, 0.17], [0, Y0 + 0.55, -0.05]); chaliceMini(b, 0.38, 0.16); chaliceMini(b, 0.55, -0.16); ball(b, 0xd0222a, 0.09, [0.25, Y0 + 0.55, -0.2]); ball(b, VENOM, 0.08, [-0.28, Y0 + 0.54, -0.18]); candle(b, 0, 0.22, Y0 + 0.46); };
+const chaliceMini = (b, x, z) => { b.p('cyl', GOLD, [0.04, 0.12, 0.04], [x, Y0 + 0.52, z]); b.p('tcone', GOLD, [0.09, 0.1, 0.09], [x, Y0 + 0.63, z], { rx: Math.PI }); };
+M.grand_feast = (b) => { table(b, 1.5, 1.2, GOLD); b.p('cyl', 0xffe27a, [0.55, 0.04, 0.45], [0, Y0 + 0.48, 0]); b.p('sph', 0xa8581e, [0.42, 0.25, 0.28], [0, Y0 + 0.7, 0]); ball(b, 0x8a421a, 0.17, [0.42, Y0 + 0.72, 0]); ball(b, 0xd0222a, 0.07, [0.6, Y0 + 0.7, 0]); for (const d of [-1, 1]) { limb(b, BONE, [0.52, Y0 + 0.66, d * 0.08], [0.66, Y0 + 0.78, d * 0.16], 0.025, 'cone'); candle(b, -0.55, d * 0.42, Y0 + 0.46); chaliceMini(b, 0.55, d * 0.42); drumstick(b, [-0.15, Y0 + 0.6, d * 0.45]); } gem(b, 0xff3355, [0, Y0 + 1.25, 0], 0.12, GF); };
+
+// ---- things the king's ground grows
+M.fortune_coin = (b) => { b.p('cyl', 0x5a4218, [0.36, 0.08, 0.36], [0, Y0 + 0.05, 0]); b.p('cyl', GOLD, [0.34, 0.09, 0.34], [0, Y0 + 0.55, 0], { rz: Math.PI / 2, glow: true, float: true }); for (const d of [-1, 1]) ring(4, (c, s) => ball(b, 0x3aa83a, 0.08, [d * 0.06, Y0 + 0.55 + c * 0.1, s * 0.1], { float: true }), 0.78); };
+M.tombstone = (b) => { b.p('sph', 0x3e3040, [0.56, 0.14, 0.5], [0.1, Y0 + 0.05, 0]); box(b, STONE, [0.18, 0.62, 0.56], [-0.18, Y0 + 0.36, 0], { rz: 0.08 }); b.p('cyl', STONE, [0.28, 0.18, 0.28], [-0.205, Y0 + 0.66, 0], { rz: Math.PI / 2 + 0.08 }); skull(b, [-0.1, Y0 + 0.52, 0], 0.1); box(b, DARK, [0.04, 0.05, 0.3], [-0.075, Y0 + 0.28, 0]); bone(b, [0.25, Y0 + 0.12, -0.25], [0.45, Y0 + 0.12, 0.05], 0.035); ball(b, SOUL, 0.06, [0.15, Y0 + 0.4, 0.3], GF); };
+M.skeleton = (b) => { for (const d of [-1, 1]) { bone(b, [0, Y0 + 0.04, d * 0.13], [0, Y0 + 0.32, d * 0.08], 0.035); bone(b, [0, Y0 + 0.6, d * 0.17], [0.2, Y0 + 0.4, d * 0.25], 0.03); } bone(b, [0, Y0 + 0.32, 0], [0, Y0 + 0.65, 0], 0.035); for (const y of [0.45, 0.55]) box(b, BONE, [0.14, 0.045, 0.28], [0.02, Y0 + y, 0]); skull(b, [0.02, Y0 + 0.82, 0], 0.15); sword(b, [0.22, Y0 + 0.4, 0.25], 0.4, 0x9a8a72); };
+
+M.relic_golden_fork = relic((b) => { post(b, 0, 0, 0.9, GOLD, 0.06); box(b, GOLD, [0.08, 0.1, 0.42], [0, Y0 + 0.98, 0]); for (const d of [-0.17, 0, 0.17]) { box(b, 0xfff0a0, [0.06, 0.34, 0.06], [0, Y0 + 1.18, d]); b.p('cone', 0xfff0a0, [0.045, 0.14, 0.045], [0, Y0 + 1.42, d], G); } gem(b, 0xff3355, [0.08, Y0 + 0.98, 0], 0.08, G); });
+M.relic_bottomless_plate = relic((b) => { b.p('cyl', 0xf4efe4, [0.46, 0.07, 0.46], [0, Y0 + 0.45, 0], { float: true }); b.p('tor', GOLD, [0.44, 0.4, 0.44], [0, Y0 + 0.5, 0], { float: true }); b.p('sph', 0x7a3a14, [0.26, 0.08, 0.26], [0, Y0 + 0.52, 0], { float: true }); drumstick(b, [-0.1, Y0 + 0.75, 0]); ring(5, (c, s, i) => ball(b, i % 2 ? 0xd0222a : VENOM, 0.07, [c * 0.4, Y0 + 0.9 + (i % 2) * 0.15, s * 0.4], GF)); });
 
 // ------------------------------------------------------------------ register
 /** Tier 4+ pieces get a glowing ring in their rarity colour. Also records each model's real height for health bars. */

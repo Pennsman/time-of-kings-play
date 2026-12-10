@@ -1,8 +1,9 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { FOODS, usableFood } from '../data/food.js?v=cf06231';
-import { awardRound, researchLevel, researchBoost } from './profile.js?v=cf06231';
-import { makeRng } from './rng.js?v=cf06231';
-import * as H from './hex.js?v=cf06231';
+import { FOODS, usableFood } from '../data/food.js?v=f21b113';
+import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=f21b113';
+import { awardRound, researchLevel, researchBoost } from './profile.js?v=f21b113';
+import { makeRng } from './rng.js?v=f21b113';
+import * as H from './hex.js?v=f21b113';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -211,6 +212,7 @@ export class Game {
     if (isE && src.def.ai !== 'ranged') { const th = this.mod('thorns'); if (th > 0) this.damageEnemy(src, th, null, { pierceArmor: true, dot: true, color: 0xcfcfcf }); }
     dmg *= (1 - Math.min(0.8, k.armor + (this.run.dyn.kingArmor || 0)));
     if (k.shield > 0) { const a = Math.min(k.shield, dmg); k.shield -= a; dmg -= a; this.emit({ type: 'shield', x: 0, z: 0 }); }
+    if (k.flat && dmg > 0) dmg = Math.max(1, dmg - k.flat);
     k.hp -= dmg; k.hitT = this.run.t; if (dmg > 0) this.emit({ type: 'khit', x: 0, z: 0, dmg });
     if (dmg > 0) this.fire('kingHurt', dmg, src || null);
     if (k.hp <= 0) { k.hp = 0; this.run.over = true; this.run.failed = true; this.emit({ type: 'kingdead' }); }
@@ -239,13 +241,14 @@ export class Game {
   }
   cellFree(q, r) { return this.owns(q, r) && !(q === 0 && r === 0) && !this.inLayout(q, r); }
   /** Can a piece of type id sit at anchor (q,r) facing rot? (ignoring the piece exceptUid, e.g. itself) */
-  footprintFree(id, q, r, rot, exceptUid, occ = this.occMap()) {
-    for (const c of this.footprint(id, q, r, rot)) { if (!this.owns(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid) return false; }
+  /** overGround: pieces the king's ground grew by itself (coins, tombstones, saplings, snacks) do not block building. */
+  footprintFree(id, q, r, rot, exceptUid, occ = this.occMap(), overGround = false) {
+    for (const c of this.footprint(id, q, r, rot)) { if (!this.owns(c.q, c.r) || (c.q === 0 && c.r === 0)) return false; const o = occ.get(H.key(c.q, c.r)); if (o && o.uid !== exceptUid && !(overGround && o.ground)) return false; }
     return true;
   }
   priceOf(id) { if (this.data.pieces[id]?.relic) return 0; const c = this.data.pieces[id]?.cost ?? 10, cm = this.mod('costMul'); return cm ? Math.max(1, Math.round(c * (1 + cm))) : c; }
   upgradeCost(l) { return Math.ceil(this.priceOf(l.id) * 0.7 * l.lvl) + 4; }
-  sellValue(l) { return Math.floor(l.inv * (0.7 + this.mod('sellRate'))); }
+  sellValue(l) { if (this.data.pieces[l.id]?.coin) return l.worth || 1; return Math.floor(l.inv * (0.7 + this.mod('sellRate'))); }
   shopSlots() { return Math.max(1, Math.min(8, 5 + Math.round(this.mod('shopSlots')))); }
   /** Reroll price: starts at 6 each round and rises by 2 with every reroll in that round. */
   rerollCost() { return Math.max(0, GOLD.reroll + GOLD.rerollStep * (this.meta.rolls || 0) + this.mod('rerollCost')); }
@@ -259,6 +262,7 @@ export class Game {
     let w = rar === 0 ? 1 : Math.max(0.15, Math.min(1.5, 0.4 + 0.12 * (m.round - 3 * rar))) * (1 + this.mod('luck'));
     const fav = this.kings[m.king]?.favors; if (fav && d.tags?.some(t => fav.includes(t))) w *= 2;
     if (d.kingOnly) w *= 2.5;
+    if (d.food && m.king === 'hungry') w *= 3; // his larder is always full
     return w;
   }
   rollShop(first) {
@@ -280,12 +284,12 @@ export class Game {
   reroll() { const c = this.rerollCost(); if (this.meta.gold < c || !this.editable()) return false; this.meta.gold -= c; this.meta.rolls++; this.rollShop(); return true; }
   outwardRot(q, r) { const x = H.cellX(q, r), z = H.cellZ(q, r); return ((Math.round(Math.atan2(z, x) / (Math.PI / 3)) % 6) + 6) % 6; }
   /** Best anchor+rotation for a new piece of type id near world point (gx,gz) (default: next to the king). Tries the outward facing first. */
-  autoCell(gx = 0, gz = 0, id = null) {
+  autoCell(gx = 0, gz = 0, id = null, overGround = false) {
     const occ = this.occMap(); let best = null, bd = 1e9;
     for (const c of H.allCells()) { if (!this.owns(c.q, c.r)) continue;
       if (c.q === 0 && c.r === 0) continue; const out = this.outwardRot(c.q, c.r);
       for (const dr of [0, 1, 5, 2, 4, 3]) {
-        const rot = (out + dr) % 6; if (!(id ? this.footprintFree(id, c.q, c.r, rot, null, occ) : !occ.has(H.key(c.q, c.r)))) continue;
+        const rot = (out + dr) % 6; if (!(id ? this.footprintFree(id, c.q, c.r, rot, null, occ, overGround) : !occ.has(H.key(c.q, c.r)))) continue;
         const fp = id ? this.footprint(id, c.q, c.r, rot) : [c]; const cx = fp.reduce((a, f) => a + H.cellX(f.q, f.r), 0) / fp.length, cz = fp.reduce((a, f) => a + H.cellZ(f.q, f.r), 0) / fp.length;
         const d = Math.hypot(cx - gx, cz - gz) + H.hexDist(c.q, c.r) * 0.001 + dr * 0.01; if (d < bd) { bd = d; best = { q: c.q, r: c.r, rot }; } break;
       }
@@ -301,8 +305,43 @@ export class Game {
   }
   /** Where a new piece of type id would land if dropped on anchor (q,r) (tries rotations, outward first), else near world point (gx,gz). null = no room. */
   placementFor(id, q, r, rot, gx, gz) {
-    if (q != null && this.owns(q, r)) { const rr = rot ?? this.outwardRot(q, r); for (const dr of rot != null ? [0] : [0, 1, 5, 2, 4, 3]) { const r2 = (rr + dr) % 6; if (this.footprintFree(id, q, r, r2)) return { q, r, rot: r2 }; } }
-    return this.autoCell(gx, gz, id);
+    if (q != null && this.owns(q, r)) { const rr = rot ?? this.outwardRot(q, r); for (const over of [false, true]) for (const dr of rot != null ? [0] : [0, 1, 5, 2, 4, 3]) { const r2 = (rr + dr) % 6; if (this.footprintFree(id, q, r, r2, undefined, undefined, over)) return { q, r, rot: r2 }; } }
+    return this.autoCell(gx, gz, id) || this.autoCell(gx, gz, id, true);
+  }
+  /** Clear ground growths under `cells`: coins are cashed in, tombstones move aside if there is room, the rest are lost. */
+  clearGround(cells, exceptUid) {
+    const hit = new Set(cells.map(c => H.key(c.q, c.r)));
+    const gone = this.meta.layout.filter(l => l.ground && l.uid !== exceptUid && this.cellsOf(l).some(c => hit.has(H.key(c.q, c.r))));
+    for (const l of gone) {
+      if (this.data.pieces[l.id]?.grave) {
+        const occ = this.occMap(), spot = H.allCells().find(c => !hit.has(H.key(c.q, c.r)) && !(c.q === 0 && c.r === 0) && this.owns(c.q, c.r) && !occ.has(H.key(c.q, c.r)));
+        if (spot) { l.q = spot.q; l.r = spot.r; continue; }
+      }
+      if (this.data.pieces[l.id]?.coin) this.meta.gold += this.sellValue(l);
+      this.meta.layout.splice(this.meta.layout.indexOf(l), 1);
+    }
+  }
+  /** The six hexes around the king that hold nothing. */
+  emptyRing() { const occ = this.occMap(); return H.DIRS.map(([q, r]) => ({ q, r })).filter(c => this.owns(c.q, c.r) && !occ.has(H.key(c.q, c.r))); }
+  /** The king's ground power, if it is of `type`. */
+  power(type) { const p = this.kings[this.meta.king]?.power; return p && p.type === type ? p : null; }
+  grow(id, c, extra = {}) { const l = { uid: this.meta.uidN++, id, q: c.q, r: c.r, rot: this.outwardRot(c.q, c.r), lvl: 1, inv: 0, ground: true, ...extra }; this.meta.layout.push(l); return l; }
+  spawnByKing(id) { const free = this.emptyRing(); if (!free.length || !this.data.pieces[id]) return null; return this.grow(id, free[Math.floor(this.rand() * free.length)]); }
+  spawnBeside(p, id) {
+    if (!this.data.pieces[id]) return null; const occ = this.occMap(), free = [];
+    for (const c of p.cells) for (const [dq, dr] of H.DIRS) { const q = c.q + dq, r = c.r + dr; if (this.owns(q, r) && !(q === 0 && r === 0) && !occ.has(H.key(q, r))) free.push({ q, r }); }
+    return free.length ? this.grow(id, free[Math.floor(this.rand() * free.length)]) : null;
+  }
+  /** What the ground does between fights (deterministic per run and round). */
+  tendGround() {
+    const m = this.meta, rng = makeRng(Game.hash(`ground|${m.seed}|${m.king}|${m.round}`));
+    if (this.power('coins')) for (const l of m.layout) if (this.data.pieces[l.id]?.coin && rng() < 0.5) l.worth = Math.min(COIN_MAX, (l.worth || 1) * 2);
+    const sprout = this.power('sprout'), coins = this.power('coins'), graves = this.power('graves');
+    for (const c of this.emptyRing()) {
+      if (sprout && rng() < sprout.per) this.grow('sapling', c);
+      else if (coins && rng() < coins.per) this.grow('fortune_coin', c, { worth: 1 });
+      else if (graves) this.grow('tombstone', c, { tomb: 0 });
+    }
   }
   /** Buy shop offer i and put it at anchor (q,r) (or the best spot near (gx,gz) if missing/blocked). Returns the layout piece or null (see this.err). */
   buy(i, q, r, rot, gx, gz) {
@@ -313,6 +352,7 @@ export class Game {
     const spot = this.placementFor(id, q, r, rot, gx, gz);
     if (!spot) { this.err = 'No room on the board for that'; return null; }
     this.meta.gold -= c; this.meta.shop[i] = null; if (this.meta.keep) this.meta.keep[i] = false;
+    this.clearGround(this.footprint(id, spot.q, spot.r, spot.rot));
     const l = { uid: this.meta.uidN++, id, q: spot.q, r: spot.r, rot: spot.rot, lvl: 1, inv: c };
     this.meta.layout.push(l); if (this.data.pieces[id].relic) this.rebuildOwners(); this.recompute(); return l;
   }
@@ -322,7 +362,8 @@ export class Game {
     const l = this.meta.layout.find(x => x.uid === uid); if (!l || !this.owns(q, r) || (q === 0 && r === 0)) return null;
     const o = this.inLayout(q, r);
     if (o && o !== l && this.cellsOf(o).length === 1 && this.cellsOf(l).length === 1) { o.q = l.q; o.r = l.r; l.q = q; l.r = r; this.recompute(); return l; }
-    if (!this.footprintFree(l.id, q, r, l.rot, l.uid)) { this.err = 'Not enough room there'; return null; }
+    if (!this.footprintFree(l.id, q, r, l.rot, l.uid, undefined, true)) { this.err = 'Not enough room there'; return null; }
+    this.clearGround(this.footprint(l.id, q, r, l.rot), l.uid);
     l.q = q; l.r = r; this.recompute(); return l;
   }
   rotate(uid, d = 1) {
@@ -390,6 +431,7 @@ export class Game {
       this.meta.layout = this.meta.layout.filter(x => !others.includes(x));
       a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); a.inv += others.reduce((t, o) => t + o.inv, 0);
       for (const o of others) for (const k in o.food || {}) a.food = { ...a.food, [k]: (a.food?.[k] || 0) + o.food[k] }; // eaten food carries into the fusion
+      delete a.ground; delete a.worth; // a fusion is a real piece, not something the ground grew
       res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });
     }
     if (res.length) { this.recompute(); for (const r of res) { this.emit({ type: 'combine', x: H.cellX(r.q, r.r), z: H.cellZ(r.q, r.r), id: r.id, uid: r.uid }); this.fire('fuse', r.id); } }
@@ -400,21 +442,21 @@ export class Game {
   recompute() {
     const run = this.run; const old = new Map(run.pieces.map(p => [p.uid, p]));
     const pieces = [];
-    for (const l of this.meta.layout) {
+    for (const l of [...this.meta.layout, ...(run.summons || [])]) {
       if (run.deadUids.has(l.uid)) continue;
       const def = this.data.pieces[l.id]; let p = old.get(l.uid);
       const fresh = !p || p.id !== l.id;
       if (fresh) p = { uid: l.uid, cd: 0, mem: {}, hitT: -9, dead: false, hp: 1 };
       const cells = this.cellsOf(l).map(c => ({ q: c.q, r: c.r, x: H.cellX(c.q, c.r), z: H.cellZ(c.q, c.r) }));
-      Object.assign(p, { id: l.id, def, q: l.q, r: l.r, rot: l.rot, lvl: l.lvl, cells, x: cells.reduce((a, c) => a + c.x, 0) / cells.length, z: cells.reduce((a, c) => a + c.z, 0) / cells.length, buffs: {}, nbrs: [], ring1: cells.some(c => H.hexDist(c.q, c.r) === 1), solid: !!def.solid });
+      Object.assign(p, { id: l.id, def, q: l.q, r: l.r, rot: l.rot, lvl: l.lvl, cells, x: cells.reduce((a, c) => a + c.x, 0) / cells.length, z: cells.reduce((a, c) => a + c.z, 0) / cells.length, buffs: {}, nbrs: [], ring1: !l.summon && cells.some(c => H.hexDist(c.q, c.r) === 1), solid: !!def.solid, summon: !!l.summon, grave: l.summon ? l.grave || 0 : l.tomb || 0 });
       const ox = fresh ? 0 : (p.ox || 0), oz = fresh ? 0 : (p.oz || 0); p.hx = p.x; p.hz = p.z; p.ox = ox; p.oz = oz;
       if (ox || oz) { for (const c of p.cells) { c.x += ox; c.z += oz; } p.x += ox; p.z += oz; }
       p.mobile = def.attack?.type === 'melee' && (def.stats?.range ?? 9) <= LEASH.maxRange;
       p.zr = def.leash ?? LEASH.zone; const fa = H.dirAngle(l.rot); p.zx = p.hx + Math.cos(fa) * p.zr * 0.4; p.zz = p.hz + Math.sin(fa) * p.zr * 0.4; // zone: circle shifted forward
       p._fresh = fresh; pieces.push(p);
     }
-    const at = new Map(); for (const p of pieces) for (const c of p.cells) at.set(H.key(c.q, c.r), p);
-    for (const p of pieces) { const seen = new Map(); for (const c of p.cells) for (let d = 0; d < 6; d++) { const n = at.get(H.key(c.q + H.DIRS[d][0], c.r + H.DIRS[d][1])); if (!n || n === p) continue; let e = seen.get(n); if (!e) { e = { p: n, dir: d, dirs: [] }; seen.set(n, e); p.nbrs.push(e); } e.dirs.push(d); } }
+    const at = new Map(); for (const p of pieces) if (!p.summon) for (const c of p.cells) at.set(H.key(c.q, c.r), p);
+    for (const p of pieces) { if (p.summon) continue; const seen = new Map(); for (const c of p.cells) for (let d = 0; d < 6; d++) { const n = at.get(H.key(c.q + H.DIRS[d][0], c.r + H.DIRS[d][1])); if (!n || n === p) continue; let e = seen.get(n); if (!e) { e = { p: n, dir: d, dirs: [] }; seen.set(n, e); p.nbrs.push(e); } e.dirs.push(d); } }
     // adjacency buffs: giver.def.adj = { to:'all'|'front'|..., stats:{dmg:.25}, kinds?:[...], ids?:[...], tags?:[...] }
     const kb = { regen: 0, shield: 0, shieldRegen: 0, armor: 0, dmg: 0 };
     for (const g of pieces) {
@@ -439,6 +481,8 @@ export class Game {
       if (fx.jaboticaba) p.buffs.dmg = (p.buffs.dmg || 0) + amt('jaboticaba');
       if (fx.coffee) p.buffs.rate = (p.buffs.rate || 0) + amt('coffee');
     }
+    // tombstone levels strengthen the stone and the skeletons it raises
+    for (const p of pieces) { if (p.def.speed) p.moveMul *= p.def.speed; if (p.grave) { p.buffs.hp = (p.buffs.hp || 0) + GRAVE_STEP * p.grave; p.buffs.dmg = (p.buffs.dmg || 0) + GRAVE_STEP * p.grave; } }
     // research: permanent small boosts bought with chest cards
     if (this.profile) for (const p of pieces) {
       p.research = researchLevel(this.profile, p.id, this.madeFrom); const b = researchBoost(p.def, p.research);
@@ -459,10 +503,15 @@ export class Game {
     let pool = km ?? BASE_MANA, regen = 1;
     for (const p of pieces) { const lm = 1 + 0.25 * (p.lvl - 1); pool += (p.def.pool ?? (km != null ? 0 : 2 + (p.def.tier || 1))) * lm; regen += (p.def.manaRegen || 0) * lm; }
     pool += this._mods.manaPool || 0; regen += this._mods.manaRegen || 0;
+    const open = this.emptyRing().length, belly = this.meta.belly || {}, ate = belly.food || {};
+    regen += (this.power('mana')?.per || 0) * open + 0.2 * (ate.banana || 0);
+    run.poisonUp = (this.power('poison')?.per || 0) * open;
     run.maxMana = pool; run.manaRegen = regen + pool * 0.012;
     run.mana = run.t === 0 ? pool : Math.min(run.mana ?? pool, pool);
     const k = run.king, kd = this.kings[this.meta.king];
-    k.baseHp = (kd?.hp ?? 100) + (this._mods.kingHp || 0); if (run.t === 0) { k.maxHp = k.baseHp + (k.dynHp || 0); k.hp = Math.max(1, k.maxHp - (this.meta.wound || 0)); } // wounds carry over between rounds
+    k.baseHp = (kd?.hp ?? 100) + (this._mods.kingHp || 0) + (belly.hp || 0) + FOODS.almond.per * (ate.almond || 0);
+    /* what the Hungry King has eaten */ k.flat = ate.coconut || 0; k.regen = 0.003 * (ate.avocado || 0); k.dmgUp = FOODS.jaboticaba.per * (ate.jaboticaba || 0); k.rateUp = FOODS.coffee.per * (ate.coffee || 0); 
+    if (run.t === 0) { k.maxHp = k.baseHp + (k.dynHp || 0); k.hp = Math.max(1, k.maxHp - (this.meta.wound || 0)); } // wounds carry over between rounds
     k.armor = kb.armor + (this._mods.kingArmor || 0); k.shieldMax = kb.shield; if (k.shield > k.shieldMax) k.shield = k.shieldMax;
   }
 
@@ -476,13 +525,14 @@ export class Game {
   chooseKing(id, seed) {
     const m = this.meta, d = this.kings[id]; this.err = '';
     if (m.king != null || !d || (d.unlock || 0) > (m.best.round || 1)) { this.err = 'Cannot choose that king'; return false; }
-    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.carry = 0; m.tiles = []; m.won = false; m.wound = 0; m.seed = seed ?? (m.best.runs || 1);
+    m.king = id; m.gold = d.startGold ?? GOLD.start; m.round = 1; m.layout = []; m.bench = []; m.uidN = 1; m.rolls = 0; m.relics = []; m.boons = []; m.offer = null; m.souls = 0; m.paid = {}; m.carry = 0; m.tiles = []; m.won = false; m.wound = 0; m.belly = null; m.seed = seed ?? (m.best.runs || 1);
     this.rebuildOwners();
     for (const sp of d.start || []) {
       if (!this.data.pieces[sp.id]) continue; let spot = { q: sp.q, r: sp.r, rot: sp.rot || 0 };
       if (!this.footprintFree(sp.id, spot.q, spot.r, spot.rot)) spot = this.autoCell(0, 0, sp.id); if (!spot) continue;
       m.layout.push({ uid: m.uidN++, id: sp.id, q: spot.q, r: spot.r, rot: spot.rot, lvl: sp.q_lvl || 1, inv: 0 });
     }
+    if (d.power?.type === 'graves') this.tendGround(); // the graves are already there when the run begins
     this.newRun(); this.rollShop(); this.emit({ type: 'king', id });
     return true;
   }
@@ -553,7 +603,10 @@ export class Game {
     this.fire('roundWon');
     const cleared = m.round;
     const rewards = this.profile ? awardRound(this.profile, m.king, cleared) : null;
-    const k = this.run.king, healed = Math.max(0, Math.min(this.resetHeal(), k.maxHp - k.hp));
+    this.tendGround();
+    const k = this.run.king;
+    let healed = Math.max(0, Math.min(this.resetHeal(), k.maxHp - k.hp));
+    const open = this.power('heal'); if (open) healed += Math.round(Math.max(0, k.maxHp - k.hp - healed) * Math.min(1, open.per * this.emptyRing().length));
     m.wound = Math.max(0, k.maxHp - k.hp - healed);
     m.gold += GOLD.bonusBase + GOLD.bonusPer * m.round + Math.round(this.mod('goldBonus')); // flat round-clear bonus
     if (this.target() >= MAX_T) m.won = true; else m.round++;
@@ -566,7 +619,7 @@ export class Game {
 
   step() {
     const run = this.run; if (run.over) return;
-    if (run.tick === 0) this.feed();
+    if (run.tick === 0) { this.devour(); this.feed(); this.raiseDead(); }
     run.t += DT; run.tick++; const t = run.t;
     if (run.tick === 1) this.fire('fightStart');
     // spawns
@@ -577,7 +630,8 @@ export class Game {
     const k = run.king, kb = run.kb, kd = this.kings[this.meta.king];
     const dh = run.dyn.kingHp || 0; if (dh !== k.dynHp) { const d = dh - k.dynHp; k.maxHp += d; if (d > 0) k.hp += d; k.hp = Math.min(k.hp, k.maxHp); k.dynHp = dh; }
     if (k.shieldMax > 0) k.shield = Math.min(k.shieldMax, k.shield + (kb.shieldRegen || 1) * DT);
-    k.cd -= DT; if (k.cd <= 0) { const e = this.nearestEnemy(0, 0, 3.2); if (e) { k.cd = 1 / ((kd?.zapRate ?? (1 / 0.7)) * (1 + this.mod('rate'))); this.shoot({ side: 'p', x: 0, z: 0, tx: e.x, tz: e.z, dmg: (kd?.zap ?? 9) * (1 + (kb.dmg || 0) + this.mod('kingDmg')), speed: 14, color: 0xffd34d }); } }
+    k.cd -= DT; if (k.cd <= 0) { const e = this.nearestEnemy(0, 0, 3.2); if (e) { k.cd = 1 / ((kd?.zapRate ?? (1 / 0.7)) * (1 + this.mod('rate') + (k.rateUp || 0))); this.shoot({ side: 'p', x: 0, z: 0, tx: e.x, tz: e.z, dmg: (kd?.zap ?? 9) * (1 + (kb.dmg || 0) + this.mod('kingDmg') + (k.dmgUp || 0)), speed: 14, color: 0xffd34d }); } }
+    if (k.regen && k.hp < k.maxHp) k.hp = Math.min(k.maxHp, k.hp + k.maxHp * k.regen * DT);
     // pieces
     for (const p of run.pieces.slice()) { if (p.dead) continue; if (p.regen && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * p.regen * DT); this.tickPiece(p); }
     // enemies
@@ -588,6 +642,34 @@ export class Game {
     this.tickProjs();
     run.enemies = run.enemies.filter(e => !e.dead);
     if (run.tick % 6 === 0) { run.frames.push(this.frame()); }
+  }
+  /** The Hungry King's table: as a fight starts he eats the food beside him, and sometimes whatever else is there. */
+  devour() {
+    const power = this.power('devour'); if (!power) return;
+    const m = this.meta, belly = m.belly || (m.belly = { hp: 0, food: {} }), gone = [];
+    const share = m.layout.some(l => l.id === 'relic_golden_fork') ? 1 : 0.5;
+    for (const p of this.run.pieces) {
+      if (!p.ring1 || p.summon) continue;
+      if (p.def.food) { if (p.nbrs.some(n => n.p.def.feedOn)) continue; belly.food[p.def.food] = (belly.food[p.def.food] || 0) + 1; }
+      else if (makeRng(Game.hash(`devour|${m.seed}|${m.round}|${p.uid}`))() < power.per) belly.hp += Math.max(1, Math.round(p.maxHp * share));
+      else continue;
+      gone.push(p); this.emit({ type: 'devour', x: p.x, z: p.z, id: p.id });
+    }
+    if (!gone.length) return;
+    m.layout = m.layout.filter(l => !gone.some(p => p.uid === l.uid));
+    if (gone.some(p => p.def.relic)) { this.rebuildOwners(); this.syncRelics(); } // relics cannot be digested: they go back to the shop row
+    this.recompute();
+  }
+  /** Every tombstone either raises a skeleton or grows a level. */
+  raiseDead() {
+    const m = this.meta, run = this.run; let changed = false;
+    for (const p of run.pieces) {
+      if (!p.def.grave) continue;
+      const l = m.layout.find(x => x.uid === p.uid), rng = makeRng(Game.hash(`grave|${m.seed}|${m.round}|${p.uid}`)); changed = true;
+      if (rng() >= 2 / 3 && (l.tomb || 0) < GRAVE_MAX) { l.tomb = (l.tomb || 0) + 1; this.emit({ type: 'upgrade', x: p.x, z: p.z }); }
+      else { (run.summons || (run.summons = [])).push({ uid: 100000 + p.uid, id: 'skeleton', q: p.q, r: p.r, rot: p.rot, lvl: 1, summon: true, grave: l.tomb || 0 }); this.emit({ type: 'nova', x: p.x, z: p.z, r: 0.9, color: 0x7fffd4 }); }
+    }
+    if (changed) { this.recompute(); for (const p of run.pieces) p.hp = p.maxHp; }
   }
   /** As a fight starts, each food is eaten by one hero touching it (picked at random), who keeps the buff for good. */
   feed() {
@@ -663,7 +745,7 @@ export class Game {
   tickEnemy(e) {
     const run = this.run, t = run.t, def = e.def;
     if (e.burnUntil > t) { this.damageEnemy(e, e.burn * DT, null, { pierceArmor: true, color: 0xff7a1a, dot: true }); this.statusFx(e, 'burn'); if (e.dead) return; }
-    if (e.poison > 0) { if (e.poisonUntil <= t) e.poison = 0; else { this.damageEnemy(e, 1.2 * e.poison * DT * (1 + this.mod('poison')), null, { dot: true, silent: true }); this.statusFx(e, 'poison'); if (e.dead) return; } }
+    if (e.poison > 0) { if (e.poisonUntil <= t) e.poison = 0; else { this.damageEnemy(e, 1.2 * e.poison * DT * (1 + this.mod('poison') + (run.poisonUp || 0)), null, { dot: true, silent: true }); this.statusFx(e, 'poison'); if (e.dead) return; } }
     if (e.bleed > 0) { if (e.bleedUntil <= t) e.bleed = 0; else { this.damageEnemy(e, 0.8 * e.bleed * DT, null, { pierceArmor: true, dot: true, silent: true }); this.statusFx(e, 'bleed'); if (e.dead) return; } }
     if (e.curseUntil > t) this.statusFx(e, 'curse');
     if (e.stunUntil > t) return;

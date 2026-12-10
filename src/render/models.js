@@ -81,6 +81,7 @@ export const KING_FALLBACK = {
   plague: { color: 0x6a8a1e, accent: 0xd8e84a, crown: 'skull' },
   gambler: { color: 0xb8860b, accent: 0xffd34d, crown: 'coins' },
   necro: { color: 0x5a2a8a, accent: 0xc08aff, crown: 'skull' },
+  hungry: { color: 0xc8602a, accent: 0xffe0a8, crown: 'fork' },
 };
 const hexOr = (v, d) => (typeof v === 'number' ? v : typeof v === 'string' ? new THREE.Color(v).getHex() : d);
 
@@ -115,6 +116,14 @@ function kingCrown(b, kind, col, acc) {
       const stacks = [[0, 0, 5], [0.16, 0.08, 3], [-0.16, 0.08, 4], [0.05, -0.17, 3], [-0.05, 0.17, 4], [0.14, -0.1, 2], [-0.15, -0.1, 3]];
       for (const [dx, dz, n] of stacks) for (let k = 0; k < n; k++) b.p('cyl', k % 2 ? 0xffe27a : acc, [0.085, 0.025, 0.085], [X + dx, band + 0.07 + k * 0.045, dz], { rz: k * 0.04 });
       b.p('cyl', 0xffee99, [0.2, 0.035, 0.2], [X, band + 0.5, 0], { glow: true, float: true, rx: Math.PI / 2 });
+      break;
+    }
+    case 'fork': { // a crown of upright forks, a napkin and a drumstick
+      b.p('cyl', 0xd8a020, [0.24, 0.1, 0.24], [X, band, 0]);
+      for (let i = 0; i < 5; i++) { const a = i * 1.2566, x = X + Math.cos(a) * 0.2, z = Math.sin(a) * 0.2;
+        b.p('cyl', acc, [0.025, 0.22, 0.025], [x, band + 0.16, z]); b.p('box', acc, [0.04, 0.04, 0.13], [x, band + 0.28, z], { ry: -a });
+        for (const t of [-0.05, 0, 0.05]) b.p('cone', 0xfff4d0, [0.016, 0.14, 0.016], [x - Math.sin(a) * t, band + 0.37, z + Math.cos(a) * t]); }
+      b.p('sph', 0xa0521e, [0.15, 0.11, 0.11], [X, band + 0.62, 0], { float: true }); b.p('cyl', bone, [0.03, 0.16, 0.03], [X - 0.19, band + 0.62, 0], { rz: Math.PI / 2, float: true }); b.p('sph', bone, [0.05, 0.05, 0.05], [X - 0.27, band + 0.62, 0], { float: true });
       break;
     }
     case 'skull': {

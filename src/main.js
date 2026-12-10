@@ -1,15 +1,15 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=cf06231';
-import { loadProfile, CHESTS } from './sim/profile.js?v=cf06231';
-import { data } from './data/index.js?v=cf06231';
-import { Scene3D } from './render/scene.js?v=cf06231';
-import { UI } from './ui/ui.js?v=cf06231';
+import { Game, DT } from './sim/sim.js?v=f21b113';
+import { loadProfile, CHESTS } from './sim/profile.js?v=f21b113';
+import { data } from './data/index.js?v=f21b113';
+import { Scene3D } from './render/scene.js?v=f21b113';
+import { UI } from './ui/ui.js?v=f21b113';
 
 const SAVE_KEY = 'timeofkings.v3';
 const PROFILE_KEY = 'timeofkings.meta.v1'; // kings' levels, cards, chests: survives new games
 const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.chooseKing === 'function';
 const needKing = () => hasKings() && !game.meta.king;
-const SPEEDS = [1, 2, 3];
+const FAST = 3; // speed while the fast-forward button is held
 const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.5; // tap -> halt, hang, then the rewind swings back
 
 const canvas = document.getElementById('view');
@@ -57,7 +57,7 @@ const ctrl = {
     } else if (phase === 'run') phase = 'paused';
     else if (phase === 'paused') phase = 'run';
   },
-  cycleSpeed() { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; },
+  fast(on) { speed = on ? FAST : 1; },
   hourglass() {
     if (needKing() || (phase !== 'run' && phase !== 'paused') || !game.charged() || game.run.over) return;
     ui.cancelAll(); game.run.invuln = true; startSlow(false);
@@ -79,6 +79,7 @@ const ui = new UI({ game, scene, canvas, root: document.getElementById('ui'), ct
 const origEmit = game.emit.bind(game);
 game.emit = (e) => {
   if (e && e.type === 'eat') { const l = game.meta.layout.find((x) => x.uid === e.uid); ui.toast(`${data.pieces[e.food]?.icon || ''} ${data.pieces[l?.id]?.name || 'A hero'} ate ${data.pieces[e.food]?.name || e.food}`); ui.refresh(true); }
+  if (e && e.type === 'devour') { const d = data.pieces[e.id]; ui.toast(`👄 The king ate ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
   if (e && e.type === 'combine') { const d = data.pieces[e.id]; ui.toast(`✨ Combined: ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
   origEmit(e);
 };

@@ -1,10 +1,12 @@
 // Time of Kings: piece definitions (6 hero bases, 15 item/feature bases, combined pieces made only by recipes).
 // Deterministic, no DOM/three. Behaviour lives in small factories (trap / aura / mines / strike / reflect).
 
-import { foodPieces } from './food.js?v=cf06231';
-import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=cf06231';
-import { pieces2 } from './pieces2.js?v=cf06231';
-import { pieces3 } from './pieces3.js?v=cf06231';
+import { foodPieces } from './food.js?v=f21b113';
+import { hungryPieces } from './hungry.js?v=f21b113';
+import { groundPieces } from './ground.js?v=f21b113';
+import { rate, rng, mines, aura, strike, thorns, merge, pulseHeal, V, def, base } from './pieceKit.js?v=f21b113';
+import { pieces2 } from './pieces2.js?v=f21b113';
+import { pieces3 } from './pieces3.js?v=f21b113';
 
 
 export const pieces = {};
@@ -225,7 +227,7 @@ pieces.barricade.desc = 'Cheap solid wall that spans 2 hexes. Enemies must chew 
 // v2: merge new content, then retag everything to the contract taxonomy (exactly one ROLE tag, 0-2 THEME tags;
 // legacy tags the renderer reads - fire frost lightning holy thorns explosive gold tank siege life mythic - are kept).
 // =====================================================================================================
-Object.assign(pieces, pieces2, pieces3, foodPieces);
+Object.assign(pieces, pieces2, pieces3, foodPieces, hungryPieces, groundPieces);
 export const ROLES = ['melee', 'ranged', 'caster', 'trap', 'wall', 'support', 'summon', 'buff', 'ward'];
 export const THEMES = ['fire', 'frost', 'storm', 'holy', 'poison', 'shadow', 'plant', 'machine', 'gem', 'beast', 'blood'];
 const RETAG = { // id: [role, ...themes]

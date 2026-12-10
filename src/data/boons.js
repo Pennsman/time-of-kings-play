@@ -15,6 +15,7 @@ export const boons = Object.fromEntries([
   B('far_sight', 'Far Sight', '🦅', ['ranged'], (l) => `Ranged and caster pieces +${pc(L([0.15, 0.25, 0.35], l))}% range.`, { tagMods: (l) => ({ ranged: { range: L([0.15, 0.25, 0.35], l) }, caster: { range: L([0.15, 0.25, 0.35], l) } }) }),
   B('king_might', "King's Might", '👑', [], (l) => `King damage +${pc(L([0.25, 0.5, 0.8], l))}%.`, { mods: (l) => ({ kingDmg: L([0.25, 0.5, 0.8], l) }) }),
   B('fortitude', 'Fortitude', '❤️', [], (l) => `King +${L([15, 30, 50], l)} hp and recovers ${Math.round(L([0.3, 0.6, 1], l) * 2 * 10) / 10} health at each rewind.`, { mods: (l) => ({ kingHp: L([15, 30, 50], l), kingRegen: L([0.3, 0.6, 1], l) }) }),
+  B('seconds', 'Second Helpings', '🍲', ['beast'], (l) => `Hungry King: +${L([15, 30, 50], l)} king hp and +${pc(L([0.1, 0.2, 0.3], l))}% king damage.`, { only: 'hungry', mods: (l) => ({ kingHp: L([15, 30, 50], l), kingDmg: L([0.1, 0.2, 0.3], l) }) }),
   // ---- triggers / rule changes ----
   B('kill_command', 'Kill Command', '🎯', [], (l) => `Enemies under 50% hp take +${pc(L([0.2, 0.3, 0.4], l))}% damage from your pieces.`, {
     hooks: { hit(g, o, e, dmg, src) { if (e.hp > 0 && e.hp < e.maxHp * 0.5) guarded(o, () => g.damageEnemy(e, dmg * L([0.2, 0.3, 0.4], o.lvl), null, { pierceArmor: true })); } } }),

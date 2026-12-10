@@ -1,10 +1,11 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import { ART } from '../../assets/art/index.js?v=cf06231';
-import * as H from '../sim/hex.js?v=cf06231';
-import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=cf06231';
-import { FOODS, usableFood } from '../data/food.js?v=cf06231';
-import { showArchive, boostText } from './profileUi.js?v=cf06231';
-import { researchLevel } from '../sim/profile.js?v=cf06231';
+import { ART } from '../../assets/art/index.js?v=f21b113';
+import * as H from '../sim/hex.js?v=f21b113';
+import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=f21b113';
+import { FOODS, usableFood } from '../data/food.js?v=f21b113';
+import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=f21b113';
+import { showArchive, boostText } from './profileUi.js?v=f21b113';
+import { researchLevel } from '../sim/profile.js?v=f21b113';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -68,19 +69,11 @@ export class UI {
     <div class="fx"></div>
     <div class="hud">
       <div class="row top">
-        <div class="chip gold" id="gold">🪙 <b>0</b></div>
-        <div class="chip" id="round">Round <b>1</b> · <span>10s</span></div>
+        <div class="tl"><div class="chip" id="round">Round <b>1</b> · <span>10s</span></div></div>
         <div class="king"><div class="bar hp" title="King"><i class="hp"></i><i class="sh"></i><span>👑</span></div><div class="mbar mana"><i></i><span id="mTxt">💠 0/0</span></div></div>
+        <div class="tr"><button class="btn primary" id="bStart">▶ Start</button></div>
       </div>
-      <div class="row owned" id="owned"><button class="kbadge" id="kBadge" aria-label="King info">♛</button><div class="orow" id="oRow"></div><button class="btn pulse" id="bOffer" hidden>Choose a boon</button></div>
-      <div class="row timer"><div class="tbar"><i></i><u></u></div><span id="tTxt">0.0 / 10s</span></div>
-      <div class="row ctrls">
-        <button class="btn primary" id="bStart">▶ Start</button>
-        <button class="btn" id="bSpeed" title="Speed">1x</button>
-        <button class="btn" id="bBook" title="Recipe book">📖</button>
-        <button class="btn" id="bMenu" title="Menu">☰</button>
-        <button class="glass" id="bGlass" aria-label="Hourglass" title="Hourglass (H): rewind time and start the next round"><span class="ico">⏳</span></button>
-      </div>
+      <div class="row owned" id="owned"><button class="kbadge" id="kBadge" aria-label="King info">♛</button><div class="orow" id="oRow"></div><button class="btn pulse" id="bOffer" hidden>Choose a boon</button><div class="tools"><button class="btn" id="bBook" title="Recipe book">📖</button><button class="btn" id="bMenu" title="Menu">☰</button></div></div>
     </div>
     <div class="menu" id="menu" hidden>
       <button class="btn" data-m="archive">🏰 Royal Archive</button>
@@ -91,18 +84,22 @@ export class UI {
     <div class="banner" id="banner"></div>
     <div class="dock">
       <div class="panel" id="panel" hidden></div>
-      <div class="incoming" id="incoming" hidden></div>
       <div class="shop" id="shop"></div>
       <div class="sellzone" id="sell"><span>🗑</span><b>Drop here to sell</b><i id="sellv"></i></div>
+      <div class="dockbar">
+        <div class="chip gold" id="gold">🪙 <b>0</b></div>
+        <button class="glass" id="bGlass" aria-label="Hourglass" title="Hourglass (H): rewind time and start the next round"><span class="ico">⏳</span></button>
+        <button class="btn speed" id="bSpeed" title="Hold for triple speed (F)">⏩ <b>3x</b></button>
+      </div>
     </div>
     <div class="tip" id="tip" hidden></div>
     <div id="modals"></div>`;
     const q = (s) => this.root.querySelector(s);
     this.el = {
       gold: q('#gold'), goldB: q('#gold b'), round: q('#round'), hp: q('.bar i.hp'), sh: q('.bar i.sh'), hpTxt: q('.bar span'),
-      tbar: q('.tbar'), tFill: q('.tbar i'), tMark: q('.tbar u'), tTxt: q('#tTxt'), start: q('#bStart'), speed: q('#bSpeed'),
+      start: q('#bStart'), speed: q('#bSpeed'),
       book: q('#bBook'), menuB: q('#bMenu'), glass: q('#bGlass'), menu: q('#menu'), toasts: q('#toasts'), banner: q('#banner'),
-      panel: q('#panel'), dock: q('.dock'), sell: q('#sell'), sellv: q('#sellv'), mana: q('.mbar i'), mTxt: q('#mTxt'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'), kBadge: q('#kBadge'), oRow: q('#oRow'), bOffer: q('#bOffer'), incoming: q('#incoming'),
+      panel: q('#panel'), dock: q('.dock'), sell: q('#sell'), sellv: q('#sellv'), mana: q('.mbar i'), mTxt: q('#mTxt'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'), kBadge: q('#kBadge'), oRow: q('#oRow'), bOffer: q('#bOffer'),
     };
   }
 
@@ -113,13 +110,17 @@ export class UI {
   bind() {
     const el = this.el;
     el.start.onclick = () => this.ctrl.toggleRun();
-    el.speed.onclick = () => this.ctrl.cycleSpeed();
+    // speed: triple only while held (finger, mouse or the F key)
+    el.speed.addEventListener('pointerdown', (e) => { e.preventDefault(); try { el.speed.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.ctrl.fast(true); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.speed.addEventListener(ev, () => this.ctrl.fast(false));
+    el.speed.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('keyup', (e) => { if (e.key === 'f' || e.key === 'F') this.ctrl.fast(false); });
+    addEventListener('blur', () => this.ctrl.fast(false));
     el.glass.onclick = () => this.ctrl.hourglass();
     el.book.onclick = () => this.showBook();
     el.kBadge.onclick = () => this.showKingInfo();
     el.bOffer.onclick = () => { this.offerDismissed = false; this.updateFlow(); };
     el.oRow.addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (b) this.showOwned(b.dataset.o, b.dataset.id); });
-    el.incoming.addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b) { const d = this.game.data.enemies[b.dataset.e]; this.toast(`${d?.icon || ''} ${d?.name || b.dataset.e}${d?.desc ? ': ' + d.desc : ''}`); } });
     el.menuB.onclick = () => { el.menu.hidden = !el.menu.hidden; };
     el.menu.onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; el.menu.hidden = true; if (b.dataset.m === 'help') this.showHelp(); else if (b.dataset.m === 'archive') showArchive(this); else this.confirmNew(); };
 
@@ -162,7 +163,7 @@ export class UI {
     else if (k >= '1' && k <= '6') this.buy(+k - 1);
     else if (k === 'r' || k === 'R') this.rotateCurrent();
     else if (k === 'b' || k === 'B') this.showBook();
-    else if (k === 'f' || k === 'F') this.ctrl.cycleSpeed();
+    else if (k === 'f' || k === 'F') this.ctrl.fast(true);
   }
 
   onCanvasDown(e) {
@@ -295,7 +296,7 @@ export class UI {
     const gold = Math.floor(m.gold);
     if (this.cache.gold !== gold) { if (this.cache.gold != null && gold > this.cache.gold) { el.gold.classList.remove('pop'); void el.gold.offsetWidth; el.gold.classList.add('pop'); } this.cache.gold = gold; el.goldB.textContent = gold; }
     this.setText('round', el.round.querySelector('b'), String(m.round));
-    this.setText('target', el.round.querySelector('span'), `${target}s`);
+    this.setText('target', el.round.querySelector('span'), `${st.phase === 'plan' ? target : Math.max(0, Math.ceil(target - st.view.t))}s`); // counts down during the fight
     // king
     const k = v.king, hpPct = Math.max(0, k.hp / k.maxHp) * 100, shMax = Math.max(1, g.run.king.shieldMax || 1);
     this.setStyle('hp', el.hp, 'width', hpPct + '%');
@@ -305,17 +306,11 @@ export class UI {
     const mx = v.maxMana ?? g.run.maxMana, mn = v.mana ?? g.run.mana;
     this.setStyle('mana', el.mana, 'width', Math.max(0, Math.min(100, (mn / mx) * 100)) + '%');
     this.setText('mTxt', el.mTxt, `💠 ${Math.floor(mn)}/${Math.floor(mx)}  (+${g.run.manaRegen.toFixed(1)}/s)`);
-    // timer
-    const scale = Math.max(target * 1.25, 12); const t = v.t;
-    this.setStyle('tFill', el.tFill, 'width', Math.min(100, (t / scale) * 100) + '%');
-    this.setStyle('tMark', el.tMark, 'left', (target / scale) * 100 + '%');
-    el.tbar.classList.toggle('ok', t >= target);
-    this.setText('tTxt', el.tTxt, `${t.toFixed(1)} / ${target}s`);
     // buttons
     const label = st.phase === 'plan' ? (this.offerPending() && !this.needKing() ? '🎁 Pick first' : '▶ Start') : st.phase === 'run' ? '⏸ Pause' : st.phase === 'paused' ? '▶ Resume' : '⏳ …';
     this.setText('start', el.start, label);
     el.start.disabled = st.phase === 'slowing' || st.phase === 'rewinding';
-    this.setText('speed', el.speed, `${st.speed}x`);
+    el.speed.classList.toggle('on', st.speed > 1);
     const ready = g.charged() && (st.phase === 'run' || st.phase === 'paused');
     const prog = st.phase === 'rewinding' ? 1 : Math.min(1, g.run.t / target);
     this.setStyle('ring', el.glass, 'cssText', `--p:${prog.toFixed(3)}`);
@@ -327,7 +322,7 @@ export class UI {
     this.updateFlow();
     const pend = this.offerPending() || this.needKing();
     el.start.disabled = el.start.disabled || (st.phase === 'plan' && pend);
-    this.updateOwned(); this.updateIncoming();
+    this.updateOwned();
     const rr0 = el.shop.querySelector('.rerollslot'); if (rr0) { this.setText('rrc', rr0.lastElementChild, `🪙${this.rerollCost()}`); }
     this.refresh(false);
     this.trackOwned();
@@ -413,7 +408,7 @@ export class UI {
     const arc = d.arc && d.arc < 360 ? `<div class="sub">Attack arc ${d.arc}° · facing ${l.rot * 60}°</div>` : '';
         const plan = g.planCombos(); const pc = plan.find((c) => c.uids.includes(l.uid)), bl = plan.blocked.find((c) => c.uids.includes(l.uid));
     const fuse = pc ? `<div class="note fuse">✨ After this fight: ${pc.uids.map((u) => this.icon(this.layoutOf(u)?.id)).join(' + ')} fuse into <b>${this.owned.has(pc.out) ? esc(this.name(pc.out)) : '???'}</b> ${this.rarBadge(pc.out)}</div>` : bl ? `<div class="note warn">⚠ Could fuse into a ${this.rname(bl.out)} piece, but it needs more free room (${this.pdef(bl.out).shape?.length || 1} spaces).</div>` : '';
-    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.foodLine(l, d)}${this.researchNote(l.id, d)}${this.adjLine(d, l.lvl)}${this.scaleLine(d, p)}${this.perAdjLine(d, p)}${kb}${this.manaLines(l.id, p)}${this.healNote(d)}${fuse}`;
+    const body = this.recipeOpen ? this.recipesHtml(l.id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d, l.lvl, p?.buffs)}</div>${arc}${this.groundLine(l, d)}${this.foodLine(l, d)}${this.researchNote(l.id, d)}${this.adjLine(d, l.lvl)}${this.scaleLine(d, p)}${this.perAdjLine(d, p)}${kb}${this.manaLines(l.id, p)}${this.healNote(d)}${fuse}`;
     el.innerHTML = `${head(l.id, '', `${esc(d.relic ? 'relic' : d.kind || '')} · <span id="php"></span> ${this.spaces(d)}`)}${body}<div class="acts"><button class="btn" data-a="rot" ${locked ? 'disabled' : ''}>⟳ Rotate</button></div>`;
   }
   tagSig(p) { if (!p) return ''; const a = [].concat(p.def?.perAdj || []); return a.map((x) => this.game.tagCount?.(p, x.tag) ?? 0).join('.'); }
@@ -429,6 +424,11 @@ export class UI {
   foodLine(l, d) {
     const p = this.game.run.pieces.find((x) => x.uid === l.uid), list = p?.food ? Object.entries(p.food) : usableFood(d, l.food);
     return list.length ? `<div class="note food">${list.map(([k, n]) => `${this.icon(k)} ${FOODS[k].text(n)}`).join(' · ')}</div>` : '';
+  }
+  groundLine(l, d) {
+    if (d.coin) return `<div class="note food">Worth ${this.game.sellValue(l)} 🪙 right now.</div>`;
+    if (d.grave) return `<div class="note food">Grave level ${l.tomb || 0} / ${GRAVE_MAX}: +${Math.round((l.tomb || 0) * GRAVE_STEP * 100)}% health and damage.</div>`;
+    return '';
   }
   scaleLine(d, p) {
     return (d.adjScale || []).map((s) => { const n = p ? p.nbrs.filter((e) => e.p.def.tags?.includes(s.per)).length : null; return n == null ? '' : `<div class="note tagnote">${n} ${esc(s.per)}${n === 1 ? '' : 's'} touching → every ${esc(s.give)} gets ${Object.entries(s.stats).map(([k, v]) => `${LABEL[k] || k} +${Math.round(v * n * 100)}%`).join(', ')}.</div>`; }).join('');
@@ -470,7 +470,7 @@ export class UI {
         const gp = this.pointer && this.overCanvas ? sc.groundPoint?.(this.pointer.x, this.pointer.y) : null;
         let valid = true;
         if (h.src === 'shop') { spot = hv || gp ? g.placementFor(id, hv?.q, hv?.r, undefined, gp?.x, gp?.z) : null; if (spot) rot = spot.rot; }
-        else if (hv) { valid = g.footprintFree(id, hv.q, hv.r, rot, ownUid) || (g.cellsOf(this.layoutOf(ownUid)).length === 1 && !!g.inLayout(hv.q, hv.r) && g.cellsOf(g.inLayout(hv.q, hv.r)).length === 1); spot = { q: hv.q, r: hv.r, rot }; }
+        else if (hv) { valid = g.footprintFree(id, hv.q, hv.r, rot, ownUid, undefined, true) || (g.cellsOf(this.layoutOf(ownUid)).length === 1 && !!g.inLayout(hv.q, hv.r) && g.cellsOf(g.inLayout(hv.q, hv.r)).length === 1); spot = { q: hv.q, r: hv.r, rot }; }
         sc.setGhost?.(id, spot, rot, valid); sc.setHover?.(spot ? { q: spot.q, r: spot.r } : null);
         this._ghostSpot = spot ? { id, q: spot.q, r: spot.r, rot } : null;
         const fp = spot ? g.footprint(id, spot.q, spot.r, rot) : null;
@@ -524,7 +524,7 @@ export class UI {
   }
   hideTip() { this.el.tip.hidden = true; }
 
-  // ------------------------------------------------------------------ v2 flow: king select, offers, owned row, incoming strip
+  // ------------------------------------------------------------------ v2 flow: king select, offers, owned row
   updateFlow() {
     const m = this.meta, md = this.el.modals;
     const need = this.needKing();
@@ -557,16 +557,6 @@ export class UI {
     if (el.bOffer.hidden === show) el.bOffer.hidden = !show;
     if (o) this.setText('bo', el.bOffer, o.type === 'relic' ? '🏺 Choose a relic' : '🎁 Choose a boon');
   }
-  updateIncoming() {
-    const el = this.el.incoming, show = this.phase === 'plan' && !!this.meta.king && !this.offerPending();
-    let list = show ? (this.game.preview?.() || []) : [];
-    const sig = list.map((x) => x.id + x.n).join();
-    if (this.sigs.inc !== sig + show) {
-      this.sigs.inc = sig + show; el.hidden = !list.length;
-      const E = this.game.data.enemies;
-      el.innerHTML = list.length ? '<span class="il">Incoming</span>' + list.map((x) => { const d = E[x.id] || {}; return `<button class="inc" data-e="${esc(x.id)}" style="--ec:${css(d.vis?.color ?? d.color, '#aa3322')}"><i>${d.icon || esc((d.name || x.id)[0].toUpperCase())}</i><b>×${x.n}</b></button>`; }).join('') : '';
-    }
-  }
   /** Modal that the player cannot dismiss by tapping outside. */
   stickyModal(html, cls) { const m = this.modal(html); m.classList.add(cls); const c = m.cloneNode(true); m.replaceWith(c); return c; }
 
@@ -581,6 +571,7 @@ export class UI {
       return `<button class="kcard${ok ? '' : ' lock'}${this.kingSel === k.id ? ' sel' : ''}" data-k="${esc(k.id)}" style="--kc:${css(k.color)};--ka:${css(k.accent, '#ffe3a0')}">
         <span class="kh"><span class="kcrown">${ok ? this.kingFace(k.id) : '🔒'}</span><span class="kn"><b>${esc(k.name)}</b><small>${esc(k.title || '')}</small></span>${ok ? '' : `<span class="ku">Reach round ${k.unlock}<br><small>best ${best}</small></span>`}</span>
         <span class="kt">${esc(k.throne || k.desc || '')}</span>
+        ${this.powerHtml(k)}
         <span class="ks"><span>❤ ${k.hp ?? '?'}</span><span>⚡ ${k.zap ?? '?'}</span><span>💠 ${this.startMana(k)}</span><span>🪙 ${k.startGold ?? '?'}</span>${start ? `<span class="kst">${start}</span>` : ''}</span>
         ${this.tagChips(k.favors, false)}</button>`;
     };
@@ -600,12 +591,19 @@ export class UI {
     };
     if (this.kingSel) this.scene.setKing?.(this.kdef(this.kingSel));
   }
+  powerHtml(k) { return k.power ? `<span class="power" style="--kc:${css(k.color)}"><b>◎ ${esc(k.power.name)}</b> ${esc(k.power.text)}</span>` : ''; }
+  /** What the Hungry King has swallowed so far. */
+  bellyHtml(k) {
+    const b = this.meta.belly; if (k.power?.type !== 'devour' || !b) return '';
+    const food = Object.entries(b.food || {}).map(([id, n]) => `${this.icon(id)}×${n}`).join(' ');
+    return `<div class="note food">Eaten so far: +${b.hp || 0} health from pieces${food ? ` · ${food}` : ''}</div>`;
+  }
   startMana(k) { return (k.mana ?? 20) + (k.mods?.manaPool || 0) + (k.start || []).reduce((a, s) => a + (this.pdef(s.id)?.pool || 0), 0); }
   branchHtml(k) { return (k.branches || []).length ? `<p class="dimp">Build paths:</p>${k.branches.map((b) => `<div class="note branch"><b>${esc(b.name)}</b><br>${esc(b.desc)}</div>`).join('')}` : ''; }
   showKingInfo() {
     const k = this.kdef(); if (!k) return;
     const mods = [['❤ HP', k.hp], ['⚡ King damage', k.zap], ['⏱ Zap rate', k.zapRate], ['🛡 Armor', k.mods?.kingArmor ? Math.round(k.mods.kingArmor * 100) + '%' : null], ['💠 Mana pool', this.startMana(k)], ['💠 Mana regen', k.mods?.manaRegen ? (k.mods.manaRegen > 0 ? '+' : '') + k.mods.manaRegen + '/s' : null], ['🪙 Start gold', k.startGold]].filter((x) => x[1] != null).map(([a, v]) => `<div>${a}: <b>${fmt(v)}</b></div>`).join('');
-    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">${this.kingFace(this.meta.king)} ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Style</b><br>${esc(k.throne || '')}</div><div class="stats kstats">${mods}</div>${this.branchHtml(k)}${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
+    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">${this.kingFace(this.meta.king)} ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Style</b><br>${esc(k.throne || '')}</div>${this.powerHtml(k)}${this.bellyHtml(k)}<div class="stats kstats">${mods}</div>${this.branchHtml(k)}${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
     m.querySelector('[data-ok]').onclick = () => m.remove();
   }
   showOwned(kind, id) {
@@ -661,7 +659,7 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. <b>His wounds carry over between rounds and he never heals on his own</b>: only a few rare pieces, relics and boons mend him, a little at each rewind.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll costs 6 🪙 each round and 2 more per reroll; tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> check the <b>Incoming</b> strip, press Start and survive to the gold marker. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> from round 3 you get <b>boons</b> (level up when re-picked) and <b>relics</b>, which you place on the board like pieces. Reroll once for 🪙15. Start unlocks after you choose.</li><li><b>Food</b> beside a hero is eaten when the fight starts and buffs that hero for good; the buffs carry into fusions.</li><li>Winning rounds earns <b>crowns</b>, king XP and chests. Open them in the <b>🏰 Royal Archive</b> (menu) and research pieces to improve them in every future game.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. <b>His wounds carry over between rounds and he never heals on his own</b>: only a few rare pieces, relics and boons mend him, a little at each rewind.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll costs 6 🪙 each round and 2 more per reroll; tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (10 🪙, then 12, 14…).</li><li><b>Fight:</b> press Start (top right) and survive until the countdown ends. Hold ⏩ to fight at triple speed. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> from round 3 you get <b>boons</b> (level up when re-picked) and <b>relics</b>, which you place on the board like pieces. Reroll once for 🪙15. Start unlocks after you choose.</li><li>Each king has a <b>ground power</b> on the six hexes around the throne; tap the portrait to read it.</li><li><b>Food</b> beside a hero is eaten when the fight starts and buffs that hero for good; the buffs carry into fusions.</li><li>Winning rounds earns <b>crowns</b>, king XP and chests. Open them in the <b>🏰 Royal Archive</b> (menu) and research pieces to improve them in every future game.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }

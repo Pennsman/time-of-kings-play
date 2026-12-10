@@ -1,11 +1,12 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=cf06231';
-import { FX } from './fx.js?v=cf06231';
-import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=cf06231';
-import { installCombined } from './pieceModels.js?v=cf06231';
-import './roleModels.js?v=cf06231';
-import { EnemyView, animateHero } from './enemyAnim.js?v=cf06231';
+import * as H from '../sim/hex.js?v=f21b113';
+import { FX } from './fx.js?v=f21b113';
+import { makeGroundPatches } from './groundPatches.js?v=f21b113';
+import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=f21b113';
+import { installCombined } from './pieceModels.js?v=f21b113';
+import './roleModels.js?v=f21b113';
+import { EnemyView, animateHero } from './enemyAnim.js?v=f21b113';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;
@@ -207,6 +208,8 @@ export class Scene3D {
   setKing(def) {
     const key = def ? [def.id, def.color, def.accent, def.crown].join('|') : '';
     if (key === this._kingKey) return; this._kingKey = key;
+    if (!this.patches) { this.patches = makeGroundPatches(); this.scene.add(this.patches.group); }
+    this.patches.set(def?.id || null);
     const old = this.king, nu = buildKing(def || null);
     nu.position.copy(old.position); nu.rotation.copy(old.rotation); this.scene.remove(old); disposeKing(old); this.scene.add(nu); this.king = nu; this.kingDef = def || null;
     const acc = nu.userData.king.accent, neutral = !def;

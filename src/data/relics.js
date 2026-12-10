@@ -49,4 +49,6 @@ export const relics = Object.fromEntries([
   R('rot_censer', 'Rot Censer', '⚱️', 3, ['poison'], 'Plague King: every 3 s the nearest foe within 7 gains 1 poison stack; poison +25% stronger.', { only: 'plague', mods: { poison: 0.25 }, hooks: { tick(g, o, dt) { if (!every(o, dt, 3)) return; const t = g.nearestEnemy(0, 0, 7); if (t) g.applyStatus(t, { poison: 1, dur: 5 }); else o.mem.t = 2; } } }),
   R('loaded_dice', 'Loaded Dice', '🎲', 3, ['gem'], 'Gambler King: rerolls 1 cheaper; each round win 25% for +8 gold.', { only: 'gambler', mods: { rerollCost: -1 }, hooks: { roundWon(g) { if (g.rand() < 0.25) g.addGold(8); } } }),
   R('soul_lantern', 'Soul Lantern', '🏮', 3, ['shadow'], 'Necromancer: kills have 15% chance to give 2 mana and heal the king 2; king +20 hp.', { only: 'necro', mods: { kingHp: 20 }, hooks: { kill(g) { if (g.rand() < 0.15) { g.addMana(2); g.healKing(2); } } } }),
+  R('golden_fork', 'Golden Fork', '🍴', 3, ['beast'], 'Hungry King: pieces he eats give him all of their health instead of half; king +15 hp.', { only: 'hungry', mods: { kingHp: 15 } }),
+  R('bottomless_plate', 'Bottomless Plate', '🥘', 3, ['beast'], 'Hungry King: after each won fight a snack appears on an empty hex beside him.', { only: 'hungry', hooks: { roundWon(g) { g.spawnByKing(g.rand() < 0.5 ? 'almond' : 'banana'); } } }),
 ]);

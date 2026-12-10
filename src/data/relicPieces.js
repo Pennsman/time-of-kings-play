@@ -1,6 +1,6 @@
 // Relics stand on the board. Each owned relic has a body (`relic_<id>`): it takes space (often several hexes) and can lend
 // its neighbours something. The relic's global effect (relics.js) works only while its body is placed.
-import { thorns, V } from './pieceKit.js?v=cf06231';
+import { thorns, V } from './pieceKit.js?v=f21b113';
 
 const ONE = [[0, 0]], LINE2 = [[0, 0], [1, 0]], LINE3 = [[0, 0], [1, 0], [2, 0]], TRI = [[0, 0], [1, 0], [0, 1]], ARC = [[0, 0], [0, -1], [-1, -1]];
 const H = ['hero', 'turret'];
@@ -37,6 +37,8 @@ const BODY = {
   miser_purse: [ONE, V('orb', 0x886633, 0xffdd55, 0.6, 0.4), 8, {}],
   berserker_axe: [LINE2, V('box', 0x884433, 0xff6644, 1.1, 0.45), 16, { adj: near({ rate: 0.2 }, { kinds: ['hero'] }) }],
   cursed_idol: [TRI, V('prism', 0x442255, 0xff55cc, 1.8, 0.55), 40, { solid: true, adj: near({ dmg: 0.25 }) }],
+  golden_fork: [ONE, V('prism', 0xffcc33, 0xfff0aa, 1.3, 0.28), 10, { adj: byTag('beast', { dmg: 0.2 }) }],
+  bottomless_plate: [ONE, V('cylinder', 0xd8d0c0, 0xc8602a, 0.4, 0.5), 14, { adj: near({ hp: 0.15 }, { kinds: H }) }],
   blood_banner: [ONE, V('prism', 0xaa1111, 0xffcc44, 1.7, 0.28), 14, { adj: near({ dmg: 0.2 }, { tags: ['melee'] }) }],
   briar_heart: [TRI, V('cone', 0x335522, 0xff4466, 0.9, 0.6), 60, { solid: true, onDamaged: thorns({ mulDmg: 1.2, flat: 5 }), adj: byTag('plant', { hp: 0.3 }) }],
   leyline_spike: [ONE, V('cone', 0x5566dd, 0xffffaa, 2.0, 0.3), 12, { pool: 8, adj: byTag('storm', { rate: 0.25 }) }],
