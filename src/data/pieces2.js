@@ -1,6 +1,6 @@
 // Time of Kings v2: new bases, fusions and king-only uniques. Merged into the pieces export by pieces.js.
 // Themes: poison, shadow/souls, plant, machine, gem, beast, blood, storm, holy, fire, frost. Hook vocabulary: see docs/V2-CONTRACT.md.
-import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=6143b76';
+import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=51cd872';
 
 export const pieces2 = {};
 const add = (d) => { pieces2[d.id] = d; };
@@ -18,7 +18,7 @@ t('hex_totem', 'Hex Totem', '🕯️', 1, 'aura', 'Hexes enemies within 2.8 ever
   V('prism', 0x553377, 0xbb66ff, 1.1, 0.35), { ...base(14), rarity: 1, stats: { hp: 45, range: 2.8 }, act: aura({ every: 2.5, status: { curse: 1, dur: 3 }, color: 0xaa55ff }), tags: ['support', 'shadow'] });
 t('briar_patch', 'Briar Patch', '🌿', 1, 'trap', 'Thorny ground: 3 damage, 30% slow and 1 stack of bleed to ground enemies within 1.5 every 0.6 s.',
   V('cone', 0x2f7a2f, 0x66cc55, 0.35, 0.55), { ...base(10), stats: { hp: 45, dmg: 3, range: 1.5 }, act: aura({ every: 0.6, dmg: true, status: { bleed: 1, slow: 0.3, dur: 2 }, color: 0x55aa44, flyers: false }), tags: ['trap', 'plant'] });
-t('healing_herb', 'Healing Herb', '🌱', 1, 'buff', 'Every 3 s heals each neighbour for 5.',
+t('healing_herb', 'Healing Herb', '🌱', 1, 'buff', 'Every 3 s heals every adjacent piece (heroes, walls, anything) for 5.',
   V('orb', 0x55bb55, 0xddffaa, 0.5, 0.35), { ...base(10), stats: { hp: 40 }, act: pulseHeal({ every: 3, amt: 5 }), tags: ['support', 'plant'] });
 t('crossbow_turret', 'Crossbow Turret', '🔫', 1, 'turret', 'Bolted-down crossbow: 8 damage bolts at 1.2/s in a 110 degree arc, range 6. Sturdy for its price.',
   V('box', 0x887755, 0xccbb99, 0.7, 0.5), { ...base(16), arc: 110, stats: { hp: 70, dmg: 8, range: 6, rate: 1.2 }, attack: { type: 'shot', speed: 16 }, tags: ['ranged', 'machine'] });

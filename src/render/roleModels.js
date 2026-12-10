@@ -3,7 +3,7 @@
 // casters have tall staffs and hats, beasts walk on four legs, and objects look like the thing they are named after.
 // Models face +x, Y is up. Registered into PIECE_MODELS; import after pieceModels.js so these win.
 import * as THREE from 'three';
-import { PIECE_MODELS, PIECE_TOP, TIER_COL, tint } from './models.js?v=6143b76';
+import { PIECE_MODELS, PIECE_TOP, TIER_COL, tint } from './models.js?v=51cd872';
 
 const Y0 = 0.12;
 const STEEL = 0xc6ceda, IRON = 0x6c7482, DARK = 0x2a2830, WOOD = 0x7a5530, WOOD2 = 0x54381f, GOLD = 0xffcc3d,

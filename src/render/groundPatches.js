@@ -1,7 +1,7 @@
 // The six hexes around the throne wear their king's own ground, so you can see where his power lives.
 // Each patch is painted on a canvas (no image files).
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=6143b76';
+import * as H from '../sim/hex.js?v=51cd872';
 
 const S = 256, C = S / 2, R = 124;
 const rnd = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);

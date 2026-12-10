@@ -1,12 +1,12 @@
 // Time of Kings: 3D scene. See CONTRACT.md "Render API".
 import * as THREE from 'three';
-import * as H from '../sim/hex.js?v=6143b76';
-import { FX } from './fx.js?v=6143b76';
-import { makeGroundPatches } from './groundPatches.js?v=6143b76';
-import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=6143b76';
-import { installCombined } from './pieceModels.js?v=6143b76';
-import './roleModels.js?v=6143b76';
-import { EnemyView, animateHero } from './enemyAnim.js?v=6143b76';
+import * as H from '../sim/hex.js?v=51cd872';
+import { FX } from './fx.js?v=51cd872';
+import { makeGroundPatches } from './groundPatches.js?v=51cd872';
+import { buildKing, disposeKing, KING_NEUTRAL, KING_FALLBACK, UNKNOWN_PIECE, buildPiece, pieceTop, tint } from './models.js?v=51cd872';
+import { installCombined } from './pieceModels.js?v=51cd872';
+import './roleModels.js?v=51cd872';
+import { EnemyView, animateHero } from './enemyAnim.js?v=51cd872';
 
 const SIDES = { all: [0, 1, 2, 3, 4, 5], front: [5, 0, 1], back: [2, 3, 4], sides: [1, 2, 4, 5], tip: [0], rear: [3] };
 const ENEMY_CAP = 320, PROJ_CAP = 400, BAR_CAP = 480;

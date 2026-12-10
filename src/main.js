@@ -1,15 +1,16 @@
 // Time of Kings: bootstrap, phase machine, fixed-step loop, rewind choreography, persistence.
-import { Game, DT } from './sim/sim.js?v=6143b76';
-import { loadProfile, CHESTS } from './sim/profile.js?v=6143b76';
-import { data } from './data/index.js?v=6143b76';
-import { Scene3D } from './render/scene.js?v=6143b76';
-import { UI } from './ui/ui.js?v=6143b76';
+import { Game, DT } from './sim/sim.js?v=51cd872';
+import { loadProfile, CHESTS } from './sim/profile.js?v=51cd872';
+import { data } from './data/index.js?v=51cd872';
+import { Scene3D } from './render/scene.js?v=51cd872';
+import { UI } from './ui/ui.js?v=51cd872';
 
 const SAVE_KEY = 'timeofkings.v3';
 const PROFILE_KEY = 'timeofkings.meta.v1'; // kings' levels, cards, chests: survives new games
 const hasKings = () => Object.keys(data.kings || {}).length > 0 && typeof game.chooseKing === 'function';
 const needKing = () => hasKings() && !game.meta.king;
 const FAST = 3; // speed while the fast-forward button is held
+const WIND_TIME = 2, UNWIND_TIME = 0.5; // hold Start this long to set time going; let go early and it runs back
 const SLOW_TIME = 1.25, FELL_TIME = 1.6, HANG_TIME = 0.5; // tap -> halt, hang, then the rewind swings back
 
 const canvas = document.getElementById('view');
@@ -39,24 +40,26 @@ try {
 const scene = new Scene3D(canvas, game);
 
 // ---- state ----
-let phase = 'plan';       // plan | run | paused | slowing | hang | rewinding
+let phase = 'plan';       // plan | winding | unwinding | run | paused | slowing | hang | rewinding
 let speed = 1, acc = 0, last = performance.now();
 let slowT = 0, slowDur = SLOW_TIME, fell = false, chargedShown = false;
 let rewT = 0, rewDur = 2.2, rewFrames = [], saveT = 0, hangT = 0;
+let windT = 0, windSnap = null, windFrames = [], windToasts = [], unwindT = 0, unwindFrom = 0;
 
-function save() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(game.profile)); localStorage.setItem(SAVE_KEY, JSON.stringify(game.exportMeta())); } catch { /* storage full or blocked */ } }
+// while Start is held the fight is not committed yet, so the save keeps the board as it was
+function save() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(game.profile)); localStorage.setItem(SAVE_KEY, JSON.stringify(windSnap || game.exportMeta())); } catch { /* storage full or blocked */ } }
 
 const ctrl = {
   save,
-  toggleRun() {
-    if (phase === 'plan') {
-      if (needKing()) return ui.toast('Choose a king first', true);
-      if (game.meta.offer) { ui.offerDismissed = false; return ui.toast('Pick your reward first', true); }
-      phase = 'run'; chargedShown = false;
-      ui.banner(`Round ${game.meta.round}`, '', 2400, `Survive ${game.target()} seconds`);
-    } else if (phase === 'run') phase = 'paused';
-    else if (phase === 'paused') phase = 'run';
+  /** Start is held down (true) or let go (false). Time speeds up for WIND_TIME, then the fight is locked in. */
+  holdStart(on) {
+    if (!on) { if (phase === 'winding') { phase = 'unwinding'; unwindT = 0; unwindFrom = windT / WIND_TIME; if (windT < 0.35) ui.toast('Hold Start for 2 seconds'); } return; }
+    if (phase !== 'plan') return;
+    if (needKing()) return ui.toast('Choose a king first', true);
+    if (game.meta.offer) { ui.offerDismissed = false; return ui.toast('Pick your reward first', true); }
+    windSnap = game.exportMeta(); windT = 0; windFrames = [game.frame()]; windToasts = []; acc = 0; chargedShown = false; phase = 'winding';
   },
+  togglePause() { if (phase === 'run') phase = 'paused'; else if (phase === 'paused') phase = 'run'; },
   fast(on) { speed = on ? FAST : 1; },
   hourglass() {
     if (needKing() || (phase !== 'run' && phase !== 'paused') || !game.charged() || game.run.over) return;
@@ -65,6 +68,7 @@ const ctrl = {
   newGame() {
     const fresh = new Game(data).exportMeta();
     phase = 'plan'; acc = 0; chargedShown = false; fell = false;
+    windSnap = null; windFrames = [];
     ui.cancelAll();
     game.importMeta(fresh);
     document.body.classList.remove('slowing', 'rewinding');
@@ -77,12 +81,26 @@ const ui = new UI({ game, scene, canvas, root: document.getElementById('ui'), ct
 
 // toast on combines (the sim emits 'combine' events when pieces merge)
 const origEmit = game.emit.bind(game);
+const news = (text) => { if (phase === 'winding') windToasts.push(text); else ui.toast(text); }; // held back until the fight is locked in
 game.emit = (e) => {
-  if (e && e.type === 'eat') { const l = game.meta.layout.find((x) => x.uid === e.uid); ui.toast(`${data.pieces[e.food]?.icon || ''} ${data.pieces[l?.id]?.name || 'A hero'} ate ${data.pieces[e.food]?.name || e.food}`); ui.refresh(true); }
-  if (e && e.type === 'devour') { const d = data.pieces[e.id]; ui.toast(`👄 The king ate ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
+  if (e && e.type === 'eat') { const l = game.meta.layout.find((x) => x.uid === e.uid); news(`${data.pieces[e.food]?.icon || ''} ${data.pieces[l?.id]?.name || 'A hero'} ate ${data.pieces[e.food]?.name || e.food}`); ui.refresh(true); }
+  if (e && e.type === 'devour') { const d = data.pieces[e.id]; news(`👄 The king ate ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
   if (e && e.type === 'combine') { const d = data.pieces[e.id]; ui.toast(`✨ Combined: ${d?.icon || ''} ${d?.name || e.id}`); ui.refresh(true); }
   origEmit(e);
 };
+
+function lockIn() {
+  phase = 'run'; windSnap = null; windFrames = [];
+  ui.banner(`Round ${game.meta.round}`, '', 2400, `Survive ${game.target()} seconds`);
+  for (const t of windToasts) ui.toast(t);
+}
+
+/** Start was released early: put the board back exactly as it was. */
+function abortWind() {
+  game.meta = windSnap; windSnap = null; windFrames = [];
+  game.newRun(); phase = 'plan'; acc = 0;
+  ui.cancelAll(); ui.sigs = {}; ui.refresh(true);
+}
 
 function startSlow(didFall) {
   fell = didFall; phase = 'slowing'; slowT = 0; slowDur = didFall ? FELL_TIME : SLOW_TIME;
@@ -147,6 +165,20 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   let view, opts = { rewind: 0, rewinding: false };
   switch (phase) {
+    case 'winding': {
+      windT += dt; const x = Math.min(1, windT / WIND_TIME);
+      stepSim(x * x, dt); // time eases from a standstill up to full speed
+      view = game.frame(); windFrames.push(view);
+      if (x >= 1) lockIn();
+      break;
+    }
+    case 'unwinding': {
+      unwindT += dt; const p = Math.min(1, unwindT / (UNWIND_TIME * Math.max(0.4, unwindFrom)));
+      view = frameAt(windFrames, easeCubic(p));
+      opts = { rewind: 0.6 * Math.sin(Math.PI * p), rewinding: true };
+      if (p >= 1) { abortWind(); view = game.frame(); opts = { rewind: 0, rewinding: false }; }
+      break;
+    }
     case 'run':
       stepSim(1, dt);
       if (game.run.over) startSlow(true);
@@ -176,7 +208,7 @@ function frame(now) {
   }
   if (needKing() && phase !== 'plan') phase = 'plan';
   scene.render(view, dt, opts);
-  ui.update({ phase, speed, view });
+  ui.update({ phase, speed, view, wind: phase === 'winding' ? Math.min(1, windT / WIND_TIME) : phase === 'unwinding' ? unwindFrom * (1 - Math.min(1, unwindT / (UNWIND_TIME * Math.max(0.4, unwindFrom)))) : 0 });
   if ((saveT += dt) > 5) { saveT = 0; save(); }
   requestAnimationFrame(frame);
 }

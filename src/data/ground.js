@@ -1,5 +1,5 @@
 // Things a king's ground grows by itself. `spawned` pieces are never sold in the shop and have no recipe.
-import { V, def } from './pieceKit.js?v=6143b76';
+import { V, def } from './pieceKit.js?v=51cd872';
 
 export const COIN_MAX = 64;
 export const GRAVE_MAX = 10;

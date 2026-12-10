@@ -1,9 +1,9 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { FOODS, usableFood } from '../data/food.js?v=6143b76';
-import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=6143b76';
-import { awardRound, researchLevel, researchBoost } from './profile.js?v=6143b76';
-import { makeRng } from './rng.js?v=6143b76';
-import * as H from './hex.js?v=6143b76';
+import { FOODS, usableFood } from '../data/food.js?v=51cd872';
+import { COIN_MAX, GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=51cd872';
+import { awardRound, researchLevel, researchBoost } from './profile.js?v=51cd872';
+import { makeRng } from './rng.js?v=51cd872';
+import * as H from './hex.js?v=51cd872';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -247,7 +247,10 @@ export class Game {
   }
   priceOf(id) { if (this.data.pieces[id]?.relic) return 0; const c = this.data.pieces[id]?.cost ?? 10, cm = this.mod('costMul'); return cm ? Math.max(1, Math.round(c * (1 + cm))) : c; }
   upgradeCost(l) { return Math.ceil(this.priceOf(l.id) * 0.7 * l.lvl) + 4; }
-  sellValue(l) { if (this.data.pieces[l.id]?.coin) return l.worth || 1; return Math.floor(l.inv * (0.7 + this.mod('sellRate'))); }
+  /** What a piece is worth: the gold put into it, or its list price if it came free (starting pieces, things the ground grew). */
+  paid(l) { return l.inv || this.priceOf(l.id); }
+  /** Everything sells for half. */
+  sellValue(l) { const d = this.data.pieces[l.id]; if (d?.coin) return l.worth || 1; if (d?.relic) return 0; return Math.floor(this.paid(l) * (0.5 + this.mod('sellRate'))); }
   shopSlots() { return Math.max(1, Math.min(8, 5 + Math.round(this.mod('shopSlots')))); }
   /** Reroll price: starts at 2 each round and rises by 3 with every reroll in that round (2, 5, 8...). */
   rerollCost() { return Math.max(0, GOLD.reroll + GOLD.rerollStep * (this.meta.rolls || 0) + this.mod('rerollCost')); }
@@ -360,7 +363,7 @@ export class Game {
     const nr = (l.rot + d + 6) % 6; if (!this.footprintFree(l.id, l.q, l.r, nr, l.uid)) { this.err = 'No room to turn it'; return false; }
     l.rot = nr; this.recompute(); return true;
   }
-  upgrade(uid) { if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3 || this.data.pieces[l.id]?.relic) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv += c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
+  upgrade(uid) { if (!this.editable()) return false; const l = this.meta.layout.find(x => x.uid === uid); if (!l || l.lvl >= 3 || this.data.pieces[l.id]?.relic) return false; const c = this.upgradeCost(l); if (this.meta.gold < c) return false; this.meta.gold -= c; l.inv = this.paid(l) + c; l.lvl++; this.recompute(); const p = this.run.pieces.find(x => x.uid === uid); if (p) p.hp = p.maxHp; this.emit({ type: 'upgrade', x: p?.x, z: p?.z }); return true; }
   sell(uid) { if (!this.editable()) return false; const i = this.meta.layout.findIndex(x => x.uid === uid); if (i < 0) return false; const relic = this.data.pieces[this.meta.layout[i].id]?.relic; this.meta.gold += this.sellValue(this.meta.layout[i]); this.meta.layout.splice(i, 1); if (relic) { this.rebuildOwners(); this.syncRelics(); } this.recompute(); return true; }
   /** True if a and b appear together in some recipe (2 or more ingredients). */
   isPartner(a, b) { return !!this.partnerMap.get(a)?.has(b); }
@@ -418,7 +421,7 @@ export class Game {
     for (const c of this.planCombos()) {
       const a = this.meta.layout.find(x => x.uid === c.uids[0]), others = c.uids.slice(1).map(u => this.meta.layout.find(x => x.uid === u)); if (!a || others.some(o => !o)) continue;
       this.meta.layout = this.meta.layout.filter(x => !others.includes(x));
-      a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); a.inv += others.reduce((t, o) => t + o.inv, 0);
+      a.inv = this.paid(a) + others.reduce((t, o) => t + this.paid(o), 0); /* before a.id changes */ a.id = c.out; a.q = c.q; a.r = c.r; a.rot = c.rot; a.lvl = Math.max(a.lvl, ...others.map(o => o.lvl)); 
       for (const o of others) for (const k in o.food || {}) a.food = { ...a.food, [k]: (a.food?.[k] || 0) + o.food[k] }; // eaten food carries into the fusion
       delete a.worth;
       res.push({ uid: a.uid, id: c.out, q: a.q, r: a.r });

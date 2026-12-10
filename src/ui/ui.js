@@ -1,11 +1,11 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import { ART } from '../../assets/art/index.js?v=6143b76';
-import * as H from '../sim/hex.js?v=6143b76';
-import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=6143b76';
-import { FOODS, usableFood } from '../data/food.js?v=6143b76';
-import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=6143b76';
-import { showArchive, boostText } from './profileUi.js?v=6143b76';
-import { researchLevel } from '../sim/profile.js?v=6143b76';
+import { ART } from '../../assets/art/index.js?v=51cd872';
+import * as H from '../sim/hex.js?v=51cd872';
+import { RARITIES, GOLD, HEAL_CAP, REGEN_HEAL } from '../sim/sim.js?v=51cd872';
+import { FOODS, usableFood } from '../data/food.js?v=51cd872';
+import { GRAVE_MAX, GRAVE_STEP } from '../data/ground.js?v=51cd872';
+import { showArchive, boostText } from './profileUi.js?v=51cd872';
+import { researchLevel } from '../sim/profile.js?v=51cd872';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -71,7 +71,7 @@ export class UI {
       <div class="row top">
         <div class="tl"><div class="chip" id="round">Round <b>1</b> · <span>10s</span></div></div>
         <div class="king"><div class="bar hp" title="King"><i class="hp"></i><i class="sh"></i><span>👑</span></div><div class="mbar mana"><i></i><span id="mTxt">💠 0/0</span></div></div>
-        <div class="tr"><button class="btn primary" id="bStart">▶ Start</button></div>
+        <div class="tr"><button class="btn" id="bPause" aria-label="Pause" hidden>⏸</button></div>
       </div>
       <div class="row owned" id="owned"><button class="kbadge" id="kBadge" aria-label="King info">♛</button><div class="orow" id="oRow"></div><button class="btn pulse" id="bOffer" hidden>Choose a boon</button><div class="tools"><button class="btn" id="bBook" title="Recipe book">📖</button><button class="btn" id="bMenu" title="Menu">☰</button></div></div>
     </div>
@@ -88,7 +88,10 @@ export class UI {
       <div class="sellzone" id="sell"><span>🗑</span><b>Drop here to sell</b><i id="sellv"></i></div>
       <div class="dockbar">
         <div class="chip gold" id="gold">🪙 <b>0</b></div>
-        <button class="glass" id="bGlass" aria-label="Hourglass" title="Hourglass (H): rewind time and start the next round"><span class="ico">⏳</span></button>
+        <div class="timeslot">
+          <button class="glass go" id="bStart" aria-label="Hold to start" title="Hold for 2 seconds to start (Space)"><span class="ico">▶</span><small>HOLD</small></button>
+          <button class="glass" id="bGlass" aria-label="Hourglass" title="Hourglass (H): rewind time and start the next round" hidden><span class="ico">⏳</span></button>
+        </div>
         <button class="btn speed" id="bSpeed" title="Hold for triple speed (F)">⏩ <b>3x</b></button>
       </div>
     </div>
@@ -97,7 +100,7 @@ export class UI {
     const q = (s) => this.root.querySelector(s);
     this.el = {
       gold: q('#gold'), goldB: q('#gold b'), round: q('#round'), hp: q('.bar i.hp'), sh: q('.bar i.sh'), hpTxt: q('.bar span'),
-      start: q('#bStart'), speed: q('#bSpeed'),
+      start: q('#bStart'), pause: q('#bPause'), speed: q('#bSpeed'),
       book: q('#bBook'), menuB: q('#bMenu'), glass: q('#bGlass'), menu: q('#menu'), toasts: q('#toasts'), banner: q('#banner'),
       panel: q('#panel'), dock: q('.dock'), sell: q('#sell'), sellv: q('#sellv'), mana: q('.mbar i'), mTxt: q('#mTxt'), shop: q('#shop'), tip: q('#tip'), modals: q('#modals'), kBadge: q('#kBadge'), oRow: q('#oRow'), bOffer: q('#bOffer'),
     };
@@ -109,7 +112,14 @@ export class UI {
   // ------------------------------------------------------------------ input binding
   bind() {
     const el = this.el;
-    el.start.onclick = () => this.ctrl.toggleRun();
+    // start: held for two seconds (finger, mouse, Space or Enter); letting go early rewinds
+    el.start.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); try { el.start.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.ctrl.holdStart(true); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.start.addEventListener(ev, () => this.ctrl.holdStart(false));
+    el.start.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.start.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) this.ctrl.holdStart(true); } });
+    addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') this.ctrl.holdStart(false); });
+    addEventListener('blur', () => this.ctrl.holdStart(false));
+    el.pause.onclick = () => this.ctrl.togglePause();
     // speed: triple only while held (finger, mouse or the F key)
     el.speed.addEventListener('pointerdown', (e) => { e.preventDefault(); try { el.speed.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } this.ctrl.fast(true); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.speed.addEventListener(ev, () => this.ctrl.fast(false));
@@ -158,7 +168,7 @@ export class UI {
     const k = e.key;
     if (k === 'Escape') { if (this.closeModal()) return; if (!this.el.menu.hidden) { this.el.menu.hidden = true; return; } if (this.held) this.setHeld(null); else this.select(null); return; }
     if (this.el.modals.firstChild) return;
-    if (k === ' ') { e.preventDefault(); this.ctrl.toggleRun(); }
+    if (k === ' ') { e.preventDefault(); if (e.repeat) return; if (this.phase === 'plan') this.ctrl.holdStart(true); else this.ctrl.togglePause(); }
     else if (k === 'h' || k === 'H') this.ctrl.hourglass();
     else if (k >= '1' && k <= '6') this.buy(+k - 1);
     else if (k === 'r' || k === 'R') this.rotateCurrent();
@@ -307,10 +317,16 @@ export class UI {
     const mx = v.maxMana ?? g.run.maxMana, mn = v.mana ?? g.run.mana;
     this.setStyle('mana', el.mana, 'width', Math.max(0, Math.min(100, (mn / mx) * 100)) + '%');
     this.setText('mTxt', el.mTxt, `💠 ${Math.floor(mn)}/${Math.floor(mx)}  (+${g.run.manaRegen.toFixed(1)}/s)`);
-    // buttons
-    const label = st.phase === 'plan' ? (this.offerPending() && !this.needKing() ? '🎁 Pick first' : '▶ Start') : st.phase === 'run' ? '⏸ Pause' : st.phase === 'paused' ? '▶ Resume' : '⏳ …';
-    this.setText('start', el.start, label);
-    el.start.disabled = st.phase === 'slowing' || st.phase === 'rewinding';
+    // buttons: Start and the hourglass share one spot (building: Start; fighting: hourglass)
+    const starting = st.phase === 'plan' || st.phase === 'winding' || st.phase === 'unwinding';
+    el.start.hidden = !starting; el.glass.hidden = starting;
+    const wait = st.phase === 'plan' && this.offerPending() && !this.needKing();
+    this.setText('startIco', el.start.firstElementChild, wait ? '🎁' : '▶');
+    this.setText('startLbl', el.start.lastElementChild, wait ? 'PICK' : 'HOLD');
+    this.setStyle('wind', el.start, 'cssText', `--p:${(st.wind || 0).toFixed(3)}`);
+    el.start.classList.toggle('winding', st.phase === 'winding');
+    el.pause.hidden = st.phase !== 'run' && st.phase !== 'paused';
+    this.setText('pause', el.pause, st.phase === 'paused' ? '▶' : '⏸');
     el.speed.classList.toggle('on', st.speed > 1);
     const ready = g.charged() && (st.phase === 'run' || st.phase === 'paused');
     const prog = st.phase === 'rewinding' ? 1 : Math.min(1, g.run.t / target);
@@ -322,7 +338,6 @@ export class UI {
     const rr = el.shop.querySelector('.rerollslot'); if (rr) rr.classList.toggle('poor', m.gold < this.rerollCost());
     this.updateFlow();
     const pend = this.offerPending() || this.needKing();
-    el.start.disabled = el.start.disabled || (st.phase === 'plan' && pend);
     this.updateOwned();
     const rr0 = el.shop.querySelector('.rerollslot'); if (rr0) { this.setText('rrc', rr0.lastElementChild, `🪙${this.rerollCost()}`); }
     this.refresh(false);
@@ -661,7 +676,7 @@ export class UI {
   closeModal() { const m = this.el.modals.lastChild; if (!m) return false; if (m.classList.contains('kingsel')) return true; if (m.classList.contains('offermodal')) this.offerDismissed = true; m.remove(); return true; }
   modal(html) { const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="card">${html}</div>`; m.addEventListener('pointerdown', (e) => { if (e.target === m) m.remove(); }); this.el.modals.appendChild(m); return m; }
   showHelp(first) {
-    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. <b>His wounds carry over between rounds and he never heals on his own</b>: only a few rare pieces, relics and boons mend him, a little at each rewind.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll starts at 2 🪙 each round and goes up by 3 each time (2, 5, 8…); tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (5 🪙, then 7, 9…).</li><li><b>Fight:</b> press Start (top right) and survive until the countdown ends. Hold ⏩ to fight at triple speed. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> from round 3 you get <b>boons</b> (level up when re-picked) and <b>relics</b>, which you place on the board like pieces. Reroll once for 🪙15. Start unlocks after you choose.</li><li>Each king has a <b>ground power</b> on the six hexes around the throne; tap the portrait to read it.</li><li><b>Food</b> beside a hero is eaten when the fight starts and buffs that hero for good; the buffs carry into fusions.</li><li>Winning rounds earns <b>crowns</b>, king XP and chests. Open them in the <b>🏰 Royal Archive</b> (menu) and research pieces to improve them in every future game.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
+    const m = this.modal(`<h2>⏳ Time of Kings</h2><ol><li><b>Pick a king.</b> Each has its own health, damage and mana, starting pieces, unique pieces and favoured tags. <b>His wounds carry over between rounds and he never heals on his own</b>: only a few rare pieces, relics and boons mend him, a little at each rewind.</li><li><b>Build:</b> tap a shop item for info, <b>drag</b> it onto a hex to buy. Drag a piece to the sell area to sell. Tap a <b>tag</b> (<span class="tag static"><span>🔥</span>fire</span>) to light up matching pieces; many pieces grow stronger next to the right tags. Reroll starts at 2 🪙 each round and goes up by 3 each time (2, 5, 8…); tap a card's 📌 to <b>hold</b> it through rerolls. You can only build <i>before</i> a fight. You start with only the six hexes around the king: <b>tap a dark hex, then tap it again</b> to buy it (5 🪙, then 7, 9…).</li><li><b>Fight:</b> hold ▶ (bottom middle) for 2 seconds and survive until the countdown ends. Hold ⏩ to fight at triple speed. Each enemy pays gold only the first time you kill it, and clearing a round pays a bonus that grows every round. The <b>⏳ hourglass</b> then rewinds time, keeping gold and board. Recipe partners side by side (<span style="color:#ffd34d">gold</span> glow) <b>fuse after the fight</b>.</li><li><b>Choose:</b> from round 3 you get <b>boons</b> (level up when re-picked) and <b>relics</b>, which you place on the board like pieces. Reroll once for 🪙15. Start unlocks after you choose.</li><li>Each king has a <b>ground power</b> on the six hexes around the throne; tap the portrait to read it.</li><li><b>Food</b> beside a hero is eaten when the fight starts and buffs that hero for good; the buffs carry into fusions.</li><li>Winning rounds earns <b>crowns</b>, king XP and chests. Open them in the <b>🏰 Royal Archive</b> (menu) and research pieces to improve them in every future game.</li><li>One shared <b>💠 mana</b> pool feeds casters. <b>If the king falls the run ends</b>: you keep your best round and pick a king again; higher best rounds unlock more kings.</li></ol><div class="acts"><button class="btn primary" data-ok>Got it</button></div>`);
     m.querySelector('[data-ok]').onclick = () => { m.remove(); if (first) localStorage.setItem(TUT_KEY, '1'); };
     if (first) localStorage.setItem(TUT_KEY, '1');
   }

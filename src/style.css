@@ -26,7 +26,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .row.top { display: grid; grid-template-columns: 1fr minmax(0, 300px) 1fr; align-items: start; gap: 8px; }
 .top .tl { justify-self: start; } .top .tr { justify-self: end; }
 .king { min-width: 0; }
-#bStart { padding: 0 10px; min-height: 52px; min-width: 78px; white-space: nowrap; }
+#bPause { min-height: 44px; min-width: 52px; font-size: 18px; }
+#bPause[hidden] { display: none; }
+/* Start and the hourglass take turns in the same spot */
+.timeslot { display: grid; justify-items: center; }
+.glass.go { display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.glass.go::before { background: radial-gradient(#8a6418, #3a2808); }
+.glass.go .ico { filter: none; color: #ffe9b0; font-size: 22px; line-height: 1; }
+.glass.go small { position: relative; color: #ffe9b0; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.glass.go.winding { transform: scale(1.12); }
+.glass[hidden] { display: none; }
 .tools { display: flex; gap: 6px; margin-left: auto; flex: none; }
 .dockbar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; pointer-events: none !important; }
 .dockbar > * { pointer-events: auto; }
