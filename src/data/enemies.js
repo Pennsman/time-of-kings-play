@@ -1,5 +1,5 @@
 // Time of Kings: the 10 enemy types (tier 1..10). Deterministic only: no Math.random / Date.
-import * as H from '../sim/hex.js?v=2eb72d1';
+import * as H from '../sim/hex.js?v=5177113';
 
 const PIECE_R = 0.72; // mirrors sim.js
 

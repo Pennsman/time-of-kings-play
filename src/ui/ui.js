@@ -1,10 +1,11 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=2eb72d1';
-import { RARITIES, GOLD } from '../sim/sim.js?v=2eb72d1';
+import { ART } from '../../assets/art/index.js?v=5177113';
+import * as H from '../sim/hex.js?v=5177113';
+import { RARITIES, GOLD } from '../sim/sim.js?v=5177113';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
-const LABEL = { hp: 'HP', dmg: 'Damage', range: 'Range', rate: 'Rate', heal: 'Heal' };
+const LABEL = { hp: 'HP', dmg: 'Damage', range: 'Range', rate: 'Rate', heal: 'Heal', armor: 'Armor' };
 const ANVIL = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M2 14h12l1.5-1.5H22V10H9L7 8H2z" fill="currentColor"/><path d="M6 14v3h8v-3z" fill="currentColor" opacity=".8"/><path d="M4 19h12v2H4z" fill="currentColor" opacity=".7"/><path d="M15.5 2.5l4 4-2 2-4-4z" fill="currentColor"/><path d="M14.2 5.8L9 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const OWNED_KEY = 'timeofkings.owned.v1';
 const TUT_KEY = 'timeofkings.tut.v1';
@@ -35,7 +36,8 @@ export class UI {
   get meta() { return this.game.meta; }
   pdef(id) { return this.game.data.pieces[id]; }
   name(id) { return this.pdef(id)?.name || id; }
-  icon(id) { return this.pdef(id)?.icon || '❔'; }
+  /** Painted card art when there is some, otherwise the emoji. Always returns HTML. */
+  icon(id) { const e = this.pdef(id)?.icon || '❔'; return ART.has(id) ? `<img class="art" src="assets/art/${id}.webp" alt="${e}" draggable="false">` : e; }
   layoutOf(uid) { return this.meta.layout.find((l) => l.uid === uid); }
   canEdit() { return this.phase === 'plan' && this.game.editable(); }
   rarity(id) { return this.pdef(id)?.rarity ?? 0; }
@@ -337,8 +339,8 @@ export class UI {
       if (!id) return `<div class="slot shopslot sold" data-i="${i}"><span class="ic">·</span></div>`;
       const d = this.pdef(id); if (!d) return '';
       const sel = this.shopSel === i ? ' held' : '';
-      if (d.relic) return `<button class="slot shopslot relicslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="ic">${d.icon || '🏺'}</span><span class="nm">${esc(d.name)}</span><span class="co">Place</span></button>`;
-      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${d.icon || '❔'}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span><span class="hold${m.keep?.[i] ? ' on' : ''}" data-hold="${i}" title="Hold: keep this card through rerolls">📌</span>${d.kingOnly ? `<span class="ko" style="--kc:${this.kingColor(d.kingOnly)}">♛</span>` : ''}</button>`;
+      if (d.relic) return `<button class="slot shopslot relicslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="ic">${this.icon(id)}</span><span class="nm">${esc(d.name)}</span><span class="co">Place</span></button>`;
+      return `<button class="slot shopslot r${this.rarity(id)}${sel}" data-i="${i}" data-id="${id}"><span class="k">${i + 1}</span><span class="ic">${this.icon(id)}</span><span class="nm">${esc(d.name)}</span><span class="co">🪙${g.priceOf(id)}</span><span class="hold${m.keep?.[i] ? ' on' : ''}" data-hold="${i}" title="Hold: keep this card through rerolls">📌</span>${d.kingOnly ? `<span class="ko" style="--kc:${this.kingColor(d.kingOnly)}">♛</span>` : ''}</button>`;
     });
     // unplaced relics get their own row above the shop
     const relics = html.filter((_, i) => this.pdef(m.shop[i])?.relic), rest = html.filter((_, i) => !this.pdef(m.shop[i])?.relic && !(i >= g.shopSlots()));
@@ -389,7 +391,7 @@ export class UI {
     sig += (this.recipeOpen ? 'R' + this.owned.size : '');
     if (this.sigs.panel === sig && !el.hidden) return;
     this.sigs.panel = sig; el.hidden = false;
-    const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${d.icon}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)} ${this.koBadge(d)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>${this.tagChips(d.tags)}`; };
+    const head = (id, extra, sub) => { const d = this.pdef(id); return `<button class="x" data-a="close">✕</button><div class="hd"><span class="big">${this.icon(id)}</span><div><div class="ttl">${esc(d.name)} ${extra} ${this.rarBadge(id)} ${this.koBadge(d)}</div><div class="sub">${sub}</div></div><button class="anvil${this.recipeOpen ? ' on' : ''}" data-a="rec" title="Recipes" aria-label="Recipes">${ANVIL}</button></div>${this.tagChips(d.tags)}`; };
     if (mode === 'shop') {
       const id = this.meta.shop[this.shopSel], d = this.pdef(id), price = g.priceOf(id);
       const body = this.recipeOpen ? this.recipesHtml(id) : `<div class="desc">${this.descHtml(d.desc)}</div><div class="stats">${this.statsHtml(d)}</div>${this.adjLine(d, 1)}${this.perAdjLine(d, null)}${this.manaLines(id)}${this.healNote(d)}`;
@@ -528,7 +530,7 @@ export class UI {
       this.sigs.own = sig;
       el.kBadge.style.setProperty('--kc', css(k?.color)); el.kBadge.style.setProperty('--ka', css(k?.accent, '#ffe3a0'));
       const R = g.data.relics || {}, B = g.data.boons || {};
-      el.oRow.innerHTML = (m.relics || []).map((r) => `<button class="oi rl r${R[r.id]?.rarity ?? 0}" data-o="relic" data-id="${esc(r.id)}" aria-label="${esc(R[r.id]?.name || r.id)}">${R[r.id]?.icon || '🏺'}</button>`).join('')
+      el.oRow.innerHTML = (m.relics || []).map((r) => `<button class="oi rl r${R[r.id]?.rarity ?? 0}" data-o="relic" data-id="${esc(r.id)}" aria-label="${esc(R[r.id]?.name || r.id)}">${ART.has('relic_' + r.id) ? this.icon('relic_' + r.id) : R[r.id]?.icon || '🏺'}</button>`).join('')
         + (m.boons || []).map((b) => `<button class="oi bn" data-o="boon" data-id="${esc(b.id)}" aria-label="${esc(B[b.id]?.name || b.id)}">${B[b.id]?.icon || '✦'}<sup>${b.lvl}</sup></button>`).join('');
     }
     el.kBadge.hidden = !m.king;
@@ -591,7 +593,7 @@ export class UI {
     const lvl = kind === 'boon' ? this.meta.boons?.find((b) => b.id === id)?.lvl || 1 : 0;
     const desc = typeof d.desc === 'function' ? d.desc(lvl) : d.desc;
     const tag = kind === 'relic' ? `<span class="rar r${d.rarity ?? 0}">${RARITIES[d.rarity ?? 0]}</span> relic` : `Boon · level <b>${lvl}</b>/${d.maxLvl || 3}`;
-    const m = this.modal(`<div class="hd2"><span class="big">${d.icon || '✦'}</span><div><h2>${esc(d.name)}</h2><div class="dimp">${tag}</div></div></div>${this.tagChips(d.tags, false)}<p>${esc(desc || '')}</p><div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
+    const m = this.modal(`<div class="hd2"><span class="big">${kind === 'relic' && ART.has('relic_' + id) ? this.icon('relic_' + id) : d.icon || '✦'}</span><div><h2>${esc(d.name)}</h2><div class="dimp">${tag}</div></div></div>${this.tagChips(d.tags, false)}<p>${esc(desc || '')}</p><div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
     m.querySelector('[data-ok]').onclick = () => m.remove();
   }
   showOffer() {
@@ -602,7 +604,7 @@ export class UI {
       let head, desc, rc;
       if (isRelic) { rc = d.rarity ?? 0; head = `<span class="rar r${rc}">${RARITIES[rc]}</span>`; desc = d.desc; }
       else { const lv = m.boons?.find((b) => b.id === id)?.lvl || 0; rc = 2; head = lv ? `<span class="lvl">Lv ${lv} → ${lv + 1}</span>` : '<span class="lvl new">New · Lv 1</span>'; desc = typeof d.desc === 'function' ? d.desc(lv + 1) : d.desc; }
-      return `<button class="ocard r${rc}" data-i="${i}"><span class="oic">${d.icon || '✦'}</span><span class="ob"><span class="on"><b>${esc(d.name)}</b> ${head}</span>${this.tagChips(d.tags, false)}<span class="od">${esc(desc || '')}</span>${isRelic && this.pdef('relic_' + id) ? `<span class="od">⬡ ${this.pdef('relic_' + id).shape?.length || 1} space(s)${this.pdef('relic_' + id).solid ? ' · blocks enemies' : ''}${this.adjLine(this.pdef('relic_' + id), 1)}</span>` : ''}</span></button>`;
+      return `<button class="ocard r${rc}" data-i="${i}"><span class="oic">${isRelic && ART.has('relic_' + id) ? this.icon('relic_' + id) : d.icon || '✦'}</span><span class="ob"><span class="on"><b>${esc(d.name)}</b> ${head}</span>${this.tagChips(d.tags, false)}<span class="od">${esc(desc || '')}</span>${isRelic && this.pdef('relic_' + id) ? `<span class="od">⬡ ${this.pdef('relic_' + id).shape?.length || 1} space(s)${this.pdef('relic_' + id).solid ? ' · blocks enemies' : ''}${this.adjLine(this.pdef('relic_' + id), 1)}</span>` : ''}</span></button>`;
     }).join('');
     const mo = this.stickyModal(`<h2>${isRelic ? '🏺 Choose a relic' : '🎁 Choose a boon'}</h2><p class="dimp">${isRelic ? 'A relic is a piece: after picking, drag it from the row above the shop onto the board. It works while it stands there.' : 'Boons grow stronger each time you pick them.'} Round ${o.round ?? m.round}.</p><div class="olist">${cards}</div><div class="acts"><button class="btn" data-later>Later</button><button class="btn" data-reroll>🎲 Reroll · 🪙${REROLL_OFFER}</button><button class="btn primary" data-take disabled>Pick one</button></div>`, 'offermodal');
     const take = mo.querySelector('[data-take]'), rr = mo.querySelector('[data-reroll]');
@@ -670,7 +672,7 @@ export class UI {
     const body = outs.filter((o) => !f || this.name(o).toLowerCase().includes(f) || groups.get(o).some((r) => r.ins.some((x) => this.name(x).toLowerCase().includes(f)))).map((o) => {
       const d = this.pdef(o) || {}; const rs = groups.get(o);
       const known = have(o);
-      return `<div class="rg${known ? '' : ' lock'}"><div class="h"><span class="big${known ? '' : ' silic'}">${d.icon || '❔'}</span><div><b>${known ? esc(d.name || o) : '???'}</b> ${this.rarBadge(o)}</div></div><div class="d">${known ? esc(d.desc || '') : 'Fuse it once to reveal it.'}</div>${rs.map((r) => `<div class="rp">${r.ins.map((x) => ing(x)).join(' + ')} → ${this.icon(o)}</div>`).join('')}</div>`;
+      return `<div class="rg${known ? '' : ' lock'}"><div class="h"><span class="big${known ? '' : ' silic'}">${this.icon(o)}</span><div><b>${known ? esc(d.name || o) : '???'}</b> ${this.rarBadge(o)}</div></div><div class="d">${known ? esc(d.desc || '') : 'Fuse it once to reveal it.'}</div>${rs.map((r) => `<div class="rp">${r.ins.map((x) => ing(x)).join(' + ')} → ${this.icon(o)}</div>`).join('')}</div>`;
     }).join('');
     const existing = this.el.modals.querySelector('.bookmodal');
     const html = `<h2>📖 Recipes (${outs.length})</h2><div class="book"><input placeholder="Filter by name…" value="${esc(filter)}" />${body || '<p>Nothing matches.</p>'}</div><div class="acts"><button class="btn" data-x>Close</button></div>`;

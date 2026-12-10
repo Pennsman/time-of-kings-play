@@ -1,11 +1,11 @@
-import { pieces } from './pieces.js?v=2eb72d1';
-import { enemies as baseEnemies } from './enemies.js?v=2eb72d1';
-import { recipes } from './recipes.js?v=2eb72d1';
-import { buildTimeline } from './waves.js?v=2eb72d1';
-import { kings } from './kings.js?v=2eb72d1';
-import { relics } from './relics.js?v=2eb72d1';
-import { boons } from './boons.js?v=2eb72d1';
-import { buildRelicPieces } from './relicPieces.js?v=2eb72d1';
+import { pieces } from './pieces.js?v=5177113';
+import { enemies as baseEnemies } from './enemies.js?v=5177113';
+import { recipes } from './recipes.js?v=5177113';
+import { buildTimeline } from './waves.js?v=5177113';
+import { kings } from './kings.js?v=5177113';
+import { relics } from './relics.js?v=5177113';
+import { boons } from './boons.js?v=5177113';
+import { buildRelicPieces } from './relicPieces.js?v=5177113';
 // Global difficulty knobs (tuned with tests/bot.mjs). Early seconds are gentler: the ramp reaches full strength at RAMP seconds.
 export const TUNE = { hp: 1.0, dmg: 0.85, density: 1.6, ramp: 75 };
 const ramp = (t, full) => 1 + (full - 1) * Math.min(1, t / TUNE.ramp);
@@ -65,4 +65,11 @@ for (const d of Object.values(pieces)) {
 }
 pieces.mage.stats.hp = 17; pieces.knight.stats.hp = 42;
 Object.assign(pieces, buildRelicPieces(relics)); // added after the health scaling above: relic bodies use their own numbers
+// Walls are built to be chewed on: real health, plus armor that is subtracted from every hit. [hp, armor]
+const WALLS = {
+  barricade: [130, 1], thorn_bush: [60, 1], spike_wall: [160, 2], iron_gate: [320, 3], razor_gate: [450, 3], bramble_wall: [180, 1], glacier_wall: [210, 2], thorn_bulwark: [220, 2],
+  seedling: [40, 1], thicket: [260, 1], endless_forest: [800, 3], iron_rose: [190, 2],
+  relic_briar_crown: [180, 1], relic_mason_trowel: [260, 2], relic_kings_rampart: [380, 3], relic_cursed_idol: [120, 1], relic_briar_heart: [170, 1],
+};
+for (const [id, [hp, armor]] of Object.entries(WALLS)) { const d = pieces[id]; if (d) d.stats = { ...d.stats, hp, armor }; }
 export const data = { healScale: 0.4, pieces, enemies, recipes, kings, relics, boons, timeline: priceSlots(withOpening(dense(buildTimeline()))) };

@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=2eb72d1';
-import * as H from './hex.js?v=2eb72d1';
+import { makeRng } from './rng.js?v=5177113';
+import * as H from './hex.js?v=5177113';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -193,6 +193,7 @@ export class Game {
     const t = this.run.t; p.hitT = t;
     if (src && src.defId !== undefined && src.weakUntil > t) dmg *= 1 - src.weak;
     if (p.def.onDamaged) dmg = p.def.onDamaged(this, p, src, dmg) ?? dmg;
+    const armor = p.def.stats?.armor ? this.stat(p, 'armor') : 0; if (armor > 0 && dmg > 0) dmg = Math.max(1, dmg - armor); // armor is flat, every hit still does 1
     p.hp -= dmg;
     this.emit({ type: 'phit', x: p.x, z: p.z, dmg });
     if (p.hp <= 0) { p.dead = true; this.run.deadUids.add(p.uid); this.emit({ type: 'pdie', x: p.x, z: p.z, uid: p.uid }); this.recompute(); this.fire('pieceLost', p); }

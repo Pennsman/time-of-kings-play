@@ -268,3 +268,15 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 
 .note.branch { text-align: left; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .modal .card { max-height: 88vh; overflow-y: auto; }
+
+/* ---------- painted card art ---------- */
+img.art { width: 1.5em; height: 1.5em; object-fit: contain; vertical-align: middle; pointer-events: none; -webkit-user-drag: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+.shopslot { min-height: 94px; }
+.shopslot .ic img.art { width: 52px; height: 52px; display: block; }
+.panel .big img.art { width: 64px; height: 64px; }
+.ocard .oic img.art { width: 60px; height: 60px; }
+.hd2 .big img.art, .rg .big img.art { width: 56px; height: 56px; }
+.oi img.art { width: 28px; height: 28px; }
+.rrow img.art, .kst img.art { width: 34px; height: 34px; }
+.silic img.art, .sil img.art { filter: brightness(0) invert(.12); }
+@media (max-width: 520px) { .shopslot .ic img.art { width: 44px; height: 44px; } .shopslot { min-height: 86px; } .panel .big img.art { width: 48px; height: 48px; } }
