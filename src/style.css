@@ -261,3 +261,6 @@ body.rewinding .fx { opacity: 1; background: radial-gradient(ellipse at center, 
 @media (max-width: 720px) { .toasts, .menu { top: 170px; } }
 
 .panel.dragging { display: none !important; }
+
+.note.branch { text-align: left; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.modal .card { max-height: 88vh; overflow-y: auto; }

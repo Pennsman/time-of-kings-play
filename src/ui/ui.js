@@ -1,6 +1,6 @@
 // Time of Kings: DOM UI (HUD, shop, bench, selection panel, recipe book, banners, tutorial) + pointer input.
-import * as H from '../sim/hex.js?v=829efd4';
-import { RARITIES, GOLD } from '../sim/sim.js?v=829efd4';
+import * as H from '../sim/hex.js?v=14f59f9';
+import { RARITIES, GOLD } from '../sim/sim.js?v=14f59f9';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
@@ -555,7 +555,7 @@ export class UI {
       return `<button class="kcard${ok ? '' : ' lock'}${this.kingSel === k.id ? ' sel' : ''}" data-k="${esc(k.id)}" style="--kc:${css(k.color)};--ka:${css(k.accent, '#ffe3a0')}">
         <span class="kh"><span class="kcrown">${ok ? '♛' : '🔒'}</span><span class="kn"><b>${esc(k.name)}</b><small>${esc(k.title || '')}</small></span>${ok ? '' : `<span class="ku">Reach round ${k.unlock}<br><small>best ${best}</small></span>`}</span>
         <span class="kt">${esc(k.throne || k.desc || '')}</span>
-        <span class="ks"><span>❤ ${k.hp ?? '?'}</span><span>⚡ ${k.zap ?? '?'}</span><span>💠 ${20 + (k.mods?.manaPool || 0)}</span><span>🪙 ${k.startGold ?? '?'}</span>${start ? `<span class="kst">${start}</span>` : ''}</span>
+        <span class="ks"><span>❤ ${k.hp ?? '?'}</span><span>⚡ ${k.zap ?? '?'}</span><span>💠 ${this.startMana(k)}</span><span>🪙 ${k.startGold ?? '?'}</span>${start ? `<span class="kst">${start}</span>` : ''}</span>
         ${this.tagChips(k.favors, false)}</button>`;
     };
     const m2 = this.stickyModal(`<h2>Choose your king</h2>${this.kingBanner ? `<p class="kbn">${esc(this.kingBanner)}</p>` : ''}<p class="dimp">Best: round ${best} · each king bends the rules of the throne.</p><div class="klist">${kings.map(card).join('')}</div><div class="acts"><button class="btn primary" data-go ${this.kingSel ? '' : 'disabled'}>Crown this king</button></div>`, 'kingsel');
@@ -573,10 +573,12 @@ export class UI {
     };
     if (this.kingSel) this.scene.setKing?.(this.kdef(this.kingSel));
   }
+  startMana(k) { return (k.mana ?? 20) + (k.mods?.manaPool || 0) + (k.start || []).reduce((a, s) => a + (this.pdef(s.id)?.pool || 0), 0); }
+  branchHtml(k) { return (k.branches || []).length ? `<p class="dimp">Build paths:</p>${k.branches.map((b) => `<div class="note branch"><b>${esc(b.name)}</b><br>${esc(b.desc)}</div>`).join('')}` : ''; }
   showKingInfo() {
     const k = this.kdef(); if (!k) return;
-    const mods = [['❤ HP', k.hp], ['⚡ King damage', k.zap], ['⏱ Zap rate', k.zapRate], ['🛡 Armor', k.mods?.kingArmor ? Math.round(k.mods.kingArmor * 100) + '%' : null], ['💠 Mana pool', 20 + (k.mods?.manaPool || 0)], ['💠 Mana regen', k.mods?.manaRegen ? (k.mods.manaRegen > 0 ? '+' : '') + k.mods.manaRegen + '/s' : null], ['🪙 Start gold', k.startGold]].filter((x) => x[1] != null).map(([a, v]) => `<div>${a}: <b>${fmt(v)}</b></div>`).join('');
-    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">♛ ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Style</b><br>${esc(k.throne || '')}</div><div class="stats kstats">${mods}</div>${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
+    const mods = [['❤ HP', k.hp], ['⚡ King damage', k.zap], ['⏱ Zap rate', k.zapRate], ['🛡 Armor', k.mods?.kingArmor ? Math.round(k.mods.kingArmor * 100) + '%' : null], ['💠 Mana pool', this.startMana(k)], ['💠 Mana regen', k.mods?.manaRegen ? (k.mods.manaRegen > 0 ? '+' : '') + k.mods.manaRegen + '/s' : null], ['🪙 Start gold', k.startGold]].filter((x) => x[1] != null).map(([a, v]) => `<div>${a}: <b>${fmt(v)}</b></div>`).join('');
+    const m = this.modal(`<h2 style="color:${css(k.accent, '#ffe3a0')}">♛ ${esc(k.name)}</h2><p class="dimp">${esc(k.title || '')}</p><p>${esc(k.desc || '')}</p><div class="note throne" style="--kc:${css(k.color)}"><b>Style</b><br>${esc(k.throne || '')}</div><div class="stats kstats">${mods}</div>${this.branchHtml(k)}${(k.favors || []).length ? `<p class="dimp">Shop favours:</p>${this.tagChips(k.favors, false)}` : ''}<div class="acts"><button class="btn primary" data-ok>Close</button></div>`);
     m.querySelector('[data-ok]').onclick = () => m.remove();
   }
   showOwned(kind, id) {

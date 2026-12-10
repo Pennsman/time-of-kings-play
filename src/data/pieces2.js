@@ -1,6 +1,6 @@
 // Time of Kings v2: new bases, fusions and king-only uniques. Merged into the pieces export by pieces.js.
 // Themes: poison, shadow/souls, plant, machine, gem, beast, blood, storm, holy, fire, frost. Hook vocabulary: see docs/V2-CONTRACT.md.
-import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=829efd4';
+import { rate, mines, aura, strike, thorns, merge, pulseHeal, V, def, base, growBuff, nbrBuff, addGold, healKing, rand, addSouls, distP, lv, guard, soulKill, soulPower, pulse } from './pieceKit.js?v=14f59f9';
 
 export const pieces2 = {};
 const add = (d) => { pieces2[d.id] = d; };
@@ -174,12 +174,12 @@ t('martyr_shrine', 'Martyr Shrine', '⛩️', 1, 'buff', 'When a piece within 4 
   { ...KO('thorn'), cost: 24, stats: { hp: 80 }, adj: { to: 'all', stats: { hp: 0.15 } }, tags: ['buff', 'holy', 'thorns'],
     hooks: { pieceLost: (g, o, piece) => { if (piece === o || distP(o, piece) > 4) return; g.emit({ type: 'boom', x: piece.x, z: piece.z, r: 2.8, color: 0xffdd66 }); guard(o, () => { for (const e of g.enemiesNear(piece.x, piece.z, 2.8)) g.damageEnemy(e, lv(o, 50), o, { noHook: true, color: 0xffdd66 }); }); } } });
 // ---- Storm: lightning, mana, haste
-t('storm_beacon', 'Storm Beacon', '🌐', 1, 'buff', 'Starts every fight with +25 mana. Neighbouring heroes and turrets +10% speed. +20 mana pool.', V('cone', 0x4466cc, 0xfff27a, 1.5, 0.3),
-  { ...KO('storm'), cost: 24, stats: { hp: 55 }, pool: 20, adj: { to: 'all', stats: { rate: 0.1 }, kinds: ['hero', 'turret'] }, tags: ['buff', 'storm'], hooks: { fightStart: (g) => { g.addMana?.(25); } } });
-t('thunder_herald', 'Thunder Herald', '🌪️', 1, 'hero', 'Chain lightning: 17 damage jumping 5 times (range 6.5). Casts cost 2 mana and every kill refunds 1.5.', V('cone', 0x6655cc, 0xfff27a, 1.35, 0.46),
-  { ...KO('storm'), cost: 42, rarity: 1, mana: 2, stats: { hp: 65, dmg: 17, range: 6.5, rate: 1.0 }, attack: { type: 'chain', jumps: 5 }, tags: ['caster', 'storm', 'lightning'], hooks: { kill: (g, o, e, src) => { if (src === o) g.addMana?.(1.5); } } });
-t('capacitor', 'Capacitor', '🔋', 1, 'turret', 'Forking bolt every 2 s (20 damage, 2 forks, ignores armor). +15% damage per adjacent storm piece (max 4). +12 mana pool.', V('cylinder', 0x445577, 0x66ffff, 0.9, 0.4),
-  { ...KO('storm'), cost: 24, stats: { hp: 55, dmg: 20, range: 6.5 }, pool: 12, act: strike({ every: 2, forks: 2 }), perAdj: { tag: 'storm', stats: { dmg: 0.15 }, max: 4 }, tags: ['caster', 'storm', 'machine', 'lightning'] });
+t('storm_beacon', 'Storm Beacon', '🌐', 1, 'buff', 'Starts every fight with +25 mana. Neighbouring heroes and turrets +10% speed. +8 mana pool.', V('cone', 0x4466cc, 0xfff27a, 1.5, 0.3),
+  { ...KO('storm'), cost: 24, stats: { hp: 55 }, pool: 8, adj: { to: 'all', stats: { rate: 0.1 }, kinds: ['hero', 'turret'] }, tags: ['buff', 'storm'], hooks: { fightStart: (g) => { g.addMana?.(25); } } });
+t('thunder_herald', 'Thunder Herald', '🌪️', 1, 'hero', 'Chain lightning: 12 damage jumping 3 times (range 6.5). Casts cost 3 mana and every kill refunds 1.5.', V('cone', 0x6655cc, 0xfff27a, 1.35, 0.46),
+  { ...KO('storm'), cost: 42, rarity: 1, mana: 3, stats: { hp: 65, dmg: 12, range: 6.5, rate: 0.9 }, attack: { type: 'chain', jumps: 3 }, tags: ['caster', 'storm', 'lightning'], hooks: { kill: (g, o, e, src) => { if (src === o) g.addMana?.(1.5); } } });
+t('capacitor', 'Capacitor', '🔋', 1, 'turret', 'Forking bolt every 2.2 s (14 damage, 1 fork, ignores armor). +15% damage per adjacent storm piece (max 4). +6 mana pool.', V('cylinder', 0x445577, 0x66ffff, 0.9, 0.4),
+  { ...KO('storm'), cost: 24, stats: { hp: 55, dmg: 14, range: 6.5 }, pool: 6, act: strike({ every: 2.2, forks: 1 }), perAdj: { tag: 'storm', stats: { dmg: 0.15 }, max: 4 }, tags: ['caster', 'storm', 'machine', 'lightning'] });
 // ---- Plague: poison, bleed, curse
 t('plague_censer', 'Plague Censer', '⚗️', 1, 'aura', 'Swinging censer: 2 poison stacks to ground enemies within 3.2 every 0.7 s. Poisoned enemies that die within 6 spread 2 stacks within 2.2.', V('cylinder', 0x556633, 0xccff55, 0.8, 0.45),
   { ...KO('plague'), cost: 24, stats: { hp: 55, range: 3.2 }, act: aura({ every: 0.7, status: { poison: 2 }, color: 0x99cc44, flyers: false }), tags: ['trap', 'poison'],

@@ -1,6 +1,6 @@
 // Time of Kings: deterministic core simulation. No DOM, no three.js. See CONTRACT.md.
-import { makeRng } from './rng.js?v=829efd4';
-import * as H from './hex.js?v=829efd4';
+import { makeRng } from './rng.js?v=14f59f9';
+import * as H from './hex.js?v=14f59f9';
 
 export const DT = 1 / 30;
 export const MAX_T = 120;
@@ -188,7 +188,7 @@ export class Game {
     this.emit({ type: 'phit', x: p.x, z: p.z, dmg });
     if (p.hp <= 0) { p.dead = true; this.run.deadUids.add(p.uid); this.emit({ type: 'pdie', x: p.x, z: p.z, uid: p.uid }); this.recompute(); this.fire('pieceLost', p); }
   }
-  healPiece(p, amt) { p.hp = Math.min(p.maxHp, p.hp + amt); }
+  healPiece(p, amt) { p.hp = Math.min(p.maxHp, p.hp + amt * (this.data.healScale ?? 1)); }
   damageKing(dmg, src) {
     const k = this.run.king; if (this.run.over || this.run.invuln) return;
     const isE = src && src.defId !== undefined;
@@ -244,7 +244,7 @@ export class Game {
     if (m.round < (d.minRound ?? (rar >= 1 && !d.kingOnly ? 3 * rar : 0))) return 0;
     let w = rar === 0 ? 1 : Math.max(0.15, Math.min(1.5, 0.4 + 0.12 * (m.round - 3 * rar))) * (1 + this.mod('luck'));
     const fav = this.kings[m.king]?.favors; if (fav && d.tags?.some(t => fav.includes(t))) w *= 2;
-    if (d.kingOnly) w *= 1.5;
+    if (d.kingOnly) w *= 2.5;
     return w;
   }
   rollShop(first) {
@@ -410,8 +410,10 @@ export class Game {
     }
     for (const p of pieces) { p.maxHp = this.stat(p, 'hp') || 1; if (p._fresh) p.hp = p.maxHp; else p.hp = Math.min(p.hp, p.maxHp); if (p.def.onPlace && p._fresh) p.def.onPlace(this, p); }
     run.pieces = pieces; run.kb = kb;
-    let pool = BASE_MANA, regen = 1;
-    for (const p of pieces) { const lm = 1 + 0.25 * (p.lvl - 1); pool += (p.def.pool ?? (2 + (p.def.tier || 1))) * lm; regen += (p.def.manaRegen || 0) * lm; }
+    // A king with `mana` has exactly that much, plus pieces that explicitly add to the pool.
+    const km = this.kings[this.meta.king]?.mana;
+    let pool = km ?? BASE_MANA, regen = 1;
+    for (const p of pieces) { const lm = 1 + 0.25 * (p.lvl - 1); pool += (p.def.pool ?? (km != null ? 0 : 2 + (p.def.tier || 1))) * lm; regen += (p.def.manaRegen || 0) * lm; }
     pool += this._mods.manaPool || 0; regen += this._mods.manaRegen || 0;
     run.maxMana = pool; run.manaRegen = regen + pool * 0.012;
     run.mana = run.t === 0 ? pool : Math.min(run.mana ?? pool, pool);
